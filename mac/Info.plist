@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.jhhrr.before</string>
+<key>CFBundleName</key><string>Before</string>
+<key>CFBundleExecutable</key><string>Before</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>Before.icns</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
+<key>NSCameraUsageDescription</key><string>仅在你发起摄像头测试时预览本机画面。</string>
+<key>NSMicrophoneUsageDescription</key><string>仅在你发起麦克风测试时在本机显示输入电平。</string>
+</dict></plist>
