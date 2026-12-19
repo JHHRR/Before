@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 
-module.exports=async function testWorkflow({page,click,expect,upload,check}){
+module.exports=async function testWorkflow({page,click,expect,upload,choose,check}){
   const file=name=>({name,mimeType:'text/plain',buffer:Buffer.from('Demo')});
   const required=page.getByLabel('必需材料');
   const body=page.locator('textarea');
@@ -31,7 +31,15 @@ module.exports=async function testWorkflow({page,click,expect,upload,check}){
   await expect('sample.txt');
   assert.equal(await required.inputValue(),'notes');
   assert.equal(await page.getByLabel('收件人').inputValue(),'test@example.org');
-  await quick();await click('返回原任务');
+  await click('参加会议');await expect('共享前确认');
+  assert.equal(await page.locator('aside .on').innerText(),'参加会议');
+  await page.keyboard.press('Control+Enter');await expect('共享前确认');
+  await click('工作台');await click('继续检查');
+  assert.equal(await body.inputValue(),'Hello\n<sample>');
+  await click('参加会议');await choose(file('new.txt'));
+  await expect('追加到当前任务 · 发送邮件');await click('取消');
+  await quick();await choose(file('other.txt'));await expect('追加到原任务');
+  await click('取消');await click('返回原任务');
   assert.equal(await body.inputValue(),'Hello\n<sample>');
   await quick();await click('工作台');await click('继续检查');
   await expect('sample.txt');
@@ -44,7 +52,30 @@ module.exports=async function testWorkflow({page,click,expect,upload,check}){
   assert.equal(await body.inputValue(),'Hello\n<sample>');
   await click('清空输入');assert.equal(await body.inputValue(),'');
   await click('提交材料');assert.equal(await required.inputValue(),'sample');
-  await click('工作台');await upload(file('fresh.txt'));
+  await click('工作台');await choose(file('more.txt'));
+  await page.keyboard.press('Escape');await expect('继续检查');
+  await page.evaluate(()=>{
+    const dataTransfer=new DataTransfer();
+    dataTransfer.items.add(new File(['demo'],'add.txt'));
+    document.dispatchEvent(new DragEvent('drop',{dataTransfer}));
+  });
+  const choice=page.getByRole('dialog',{name:'如何添加文件？'});
+  await choice.waitFor();
+  await page.setViewportSize({width:375,height:760});
+  await page.screenshot({path:'work/choice.png'});
+  await page.locator('#appendBatch').click();await expect('add.txt');
+  assert.equal(await required.inputValue(),'sample');
+  await page.setViewportSize({width:1240,height:840});
+  await click('工作台');
+  await choose(Array.from({length:20},(_,i)=>file(i+'.txt')));
+  await expect('无法合并');assert.equal(await page.locator('#appendBatch').count(),0);
+  await click('取消');await click('继续检查');await expect('add.txt');
+  await quick();await choose(file('added.txt'));await page.locator('#appendBatch').click();
+  await expect('add.txt');await expect('added.txt');
+  assert.equal(await required.inputValue(),'sample');
+  assert.equal(await page.locator('article').getByText('temporary.txt').count(),0);
+  await click('工作台');await choose(file('fresh.txt'));await click('开始新任务');
+  await expect('fresh.txt');
   await click('提交材料');assert.equal(await required.inputValue(),'');
   await click('设置');await click('清空会话');await click('工作台');
   assert.equal(await page.getByRole('button',{name:'继续检查'}).count(),0);

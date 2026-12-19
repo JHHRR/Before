@@ -35,7 +35,7 @@ function availableCommands(){
     add('cancel','取消本轮检查','X','Esc',()=>go('prep'));
     return commands;
   }
-  if((page==='prep'&&n!==7)||(page==='report'&&(files.length||opts.body?.trim()))){
+  if(page==='prep'||(page==='report'&&(files.length||opts.body?.trim()))){
     add('run',page==='prep'?'开始检查':'重新检查','ListChecks',modifier+'Enter',()=>run());
   }
   if(suspended)add('resume','返回原任务','ChevronLeft','',returnToBatch);
@@ -44,7 +44,7 @@ function availableCommands(){
     add('find','搜索检查结果','Search',modifier+'F',()=>{const field=$('.report-tools input');field.focus();field.select()});
     add('export','导出报告','Download',modifier+'E',exportOptions);
   }
-  add('open',page==='prep'&&n!==7?'添加文件':'选择文件','FolderOpen',modifier+'O',()=>pick());
+  add('open',page==='prep'?'添加文件':'选择文件','FolderOpen',modifier+'O',()=>pick());
   add('quick','快速检查','Zap',isMac?'⌥⌘O':'Ctrl+Alt+O',()=>pick(true));
   add('home','工作台','PanelsTopLeft','',()=>go('home'));
   add('history','检查记录','History','',()=>go('history'));

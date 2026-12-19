@@ -63,7 +63,7 @@ function modal(t,s){dlg.setAttribute("aria-labelledby","dialogTitle");dlg.innerH
 dlg.addEventListener('close',()=>{
   if(!dlg.open)dlg.replaceChildren();
 });
-function nav(i,k,t,c){return B(I(k,c)+t,typeof i==='number'?'start('+i+')':"go('"+i+"')",page===i||(page==='snapshot'&&i==='history')||(['prep','report'].includes(page)&&n===i)?'on':'')}
+function nav(i,k,t,c){return B(I(k,c)+t,typeof i==='number'?'start('+i+')':"go('"+i+"')",page===i||(page==='meeting'&&i===7)||(page==='snapshot'&&i==='history')||(['prep','report'].includes(page)&&n===i)?'on':'')}
 function menu(){return `<aside id="sidebar" aria-label="导航"><div class="brand"><img src="assets/Before.svg" alt="">Before</div>${nav('home','PanelsTopLeft','工作台')}${nav('history','History','检查记录')}${nav('rules','SlidersHorizontal','规则库')}<small>检查场景</small>${data.map(([t,k,c],i)=>nav(i,k,t,c)).join('')}<footer><div>${nav('settings','Settings','设置')}</div></footer></aside><div id="sidebarShade" aria-hidden="true" hidden onclick="toggle()"></div>`}
 
 const scopes=[
@@ -92,8 +92,8 @@ let drafts=new Map(),suspended=null;
 function filled(values){
   return Object.values(values).some(v=>typeof v==='string'?v.trim().length>0:!!v);
 }
-function inputScenes(){
-  return data.map((_,i)=>i).filter(i=>filled(i===n?opts:(drafts.get(i)||{})));
+function inputScenes(active={n,opts,drafts}){
+  return data.map((_,i)=>i).filter(i=>filled(i===active.n?active.opts:(active.drafts.get(i)||{})));
 }
 function hasWork(){
   return files.length>0||inputScenes().length>0;
@@ -124,9 +124,10 @@ function quickNotice(){
 function resumeCard(){
   if(!hasWork())return '';
   const scenes=inputScenes();
+  const hint=scenes.length||choices.size?'重新选择或拖入文件时，可追加到当前任务或开始新任务。':'在工作台重新选择或拖入文件将替换当前材料。';
   const description=scenes.length?'已填写 · '+scenes.map(i=>data[i][0]).join('、'):'当前场景 · '+data[n][0];
   return '<div class="flex tint workNotice">'+tile(data[n][1],data[n][2])+
-    '<div class="grow"><b>当前材料 · '+files.length+' 份</b><small>'+description+'</small><small>在工作台重新选择或拖入文件将替换材料和输入。</small></div>'+
+    '<div class="grow"><b>当前材料 · '+files.length+' 份</b><small>'+description+'</small><small>'+hint+'</small></div>'+
     B('继续检查 '+I('ArrowRight'),"go('prep')",'link')+'</div>';
 }
 function clearFields(){
@@ -135,6 +136,7 @@ function clearFields(){
 function start(i){
   quick=false;
   if(suspended)restoreBatch();
+  if(i===7)return go('meeting');
   if(i!==n){
     drafts.set(n,opts);
     opts=drafts.get(i)||{};
@@ -148,8 +150,8 @@ function go(p){
   if(!['report','snapshot'].includes(p))reportData=null;
   token++;
   stopMedia();dlg.close();page=p;document.body.classList.remove('open');
-  const title={home:'工作台',history:'检查记录',settings:'设置',rules:'规则库',prep:data[n][0],report:'检查结果',snapshot:'历史报告'}[p];
-  app.innerHTML=menu()+`<main><div class="bar"><button id="sidebarToggle" aria-controls="sidebar" class="icon" aria-label="切换侧栏" onclick="toggle()">${I('PanelLeft')}</button><b class="grow">${title}</b><span class="local">${I('ShieldCheck')}完全本地</span><button class="icon paletteTrigger" title="查找操作 (${modifier}K)" aria-label="查找操作" onclick="openPalette()">${I('Search')}<kbd>${modifier}K</kbd></button>${B(I('Zap')+'快速检查','pick(true)','quick')}</div><article tabindex="-1" aria-label="${title}">${({home,history:historyPage,settings,rules,prep,report,snapshot:report})[p]()}</article></main>`;
+  const title={home:'工作台',history:'检查记录',settings:'设置',rules:'规则库',meeting:data[7][0],prep:data[n][0],report:'检查结果',snapshot:'历史报告'}[p];
+  app.innerHTML=menu()+`<main><div class="bar"><button id="sidebarToggle" aria-controls="sidebar" class="icon" aria-label="切换侧栏" onclick="toggle()">${I('PanelLeft')}</button><b class="grow">${title}</b><span class="local">${I('ShieldCheck')}完全本地</span><button class="icon paletteTrigger" title="查找操作 (${modifier}K)" aria-label="查找操作" onclick="openPalette()">${I('Search')}<kbd>${modifier}K</kbd></button>${B(I('Zap')+'快速检查','pick(true)','quick')}</div><article tabindex="-1" aria-label="${title}">${({home,history:historyPage,settings,rules,meeting:()=>sceneHeader(7)+meet(),prep,report,snapshot:report})[p]()}</article></main>`;
   updateSidebar();
   $('aside .on')?.setAttribute('aria-current','page');
   document.title=title+' · Before';
@@ -161,7 +163,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+(hasWork()?'选择新一批':'选择文件'),'pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     resumeCard()+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.8.0　·　One last check.</div>';
+    '<div class="note">Before 1.9.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -171,7 +173,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.8.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.9.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){
   suspended=null;beginBatch(0);quick=false;records=[];reportData=null;
@@ -205,17 +207,56 @@ $('#picker').onchange=e=>{
   quick=false;e.target.value='';receive(chosen,fast);
 };
 $('#picker').oncancel=()=>{quick=false};
+function fitsBatch(batch){
+  return batch.length<=20&&batch.reduce((sum,f)=>sum+f.size,0)<=120*MB;
+}
+function loadNewBatch(incoming,fast){
+  if(fast)suspendBatch();
+  else suspended=null;
+  beginBatch(incoming.length===1?recommend(incoming[0]):0);
+  files=incoming;
+  go('prep');
+  if(fast)run(true);
+}
+function chooseBatch(incoming,active,scenes){
+  const combined=active.files.concat(incoming);
+  const fits=fitsBatch(combined);
+  const mode=active.n;
+  const details=[active.files.length+' 份材料'];
+  if(scenes.length)details.push('已填写 '+scenes.map(i=>data[i][0]).join('、'));
+  if(active.choices.size)details.push('手动配对设置 '+active.choices.size+' 项');
+  const label=suspended?'原任务':'当前任务';
+  const summary=esc(incoming[0].name)+(incoming.length>1?' 等 '+incoming.length+' 份材料':'');
+  modal('如何添加文件？',
+    '<div id="batchChoice"><div class="tint"><b>'+label+'</b><small>'+details.join(' · ')+'</small></div>'+
+    '<p>新选择了 '+summary+'。开始新任务会清除'+label+'的材料、输入和配对设置，不影响原文件或检查记录。</p>'+
+    (suspended?'<p>追加或新建都会结束这次临时检查。</p>':'')+
+    (fits?'<button id="appendBatch" class="btn primary">追加到'+label+' · '+data[mode][0]+'</button>':
+      '<p>追加后将超过 20 份或 120 MiB，无法合并。可取消后重新选择。</p>')+
+    '<button id="newBatch" class="btn">开始新任务</button>'+B('取消','dlg.close()','link')+'</div>');
+  if(fits)$('#appendBatch').onclick=()=>{
+    restoreBatch();
+    files=combined;
+    start(mode);
+  };
+  $('#newBatch').onclick=()=>loadNewBatch(incoming,false);
+}
 function receive(incoming,fast=false){
-  if(!incoming.length)return;
-  const replace=page!=='prep'||fast||n===7;
-  const next=replace?incoming:files.concat(incoming);
-  if(next.length>20||next.reduce((s,f)=>s+f.size,0)>120*MB)return notify('每次最多 20 份材料，总计不超过 120 MB。');
-  if(replace){
-    if(fast)suspendBatch();
-    else suspended=null;
-    beginBatch(incoming.length===1?recommend(incoming[0]):0);
+  if(!incoming.length||$('#scanBar')||dlg.open)return;
+  const append=page==='prep'&&!fast;
+  const next=append?files.concat(incoming):incoming;
+  if(!fitsBatch(next))return notify('每次最多 20 份材料，总计不超过 120 MiB。');
+  if(append){files=next;go('prep');return}
+  if(!fast){
+    const active=suspended||{n,files,drafts,opts,choices};
+    const scenes=inputScenes(active);
+    if(suspended||scenes.length||active.choices.size){
+      if(mediaTest)stopMedia();
+      chooseBatch(incoming,active,scenes);
+      return;
+    }
   }
-  files=next;go('prep');if(fast)run(true);
+  loadNewBatch(incoming,fast);
 }
 function removeFile(i){
   const [removed]=files.splice(i,1);
@@ -306,10 +347,12 @@ $('#templatePicker').onchange=async e=>{
   }
 };
 
+function sceneHeader(scene){
+  const [title,icon,color,en]=data[scene];
+  return `<div class="flex">${tile(icon,color)}<div><h1>${title}</h1><small>${en}</small></div></div><p>${scopes[scene]}</p>`;
+}
 function prep(){
-  const [title,icon,color,en]=data[n];
-  let html=quickNotice()+`<div class="flex">${tile(icon,color)}<div><h1>${title}</h1><small>${en}</small></div></div><p>${scopes[n]}</p>`;
-  if(n===7)return html+meet();
+  let html=quickNotice()+sceneHeader(n);
   if(filled(opts)){
     html+='<div class="flex tint draftNote"><small class="grow">保留了本场景的输入，仅在本次任务中使用。</small>'+B('清空输入','clearFields()','link')+'</div>';
   }
@@ -507,7 +550,7 @@ function exportOptions(){
 function downloadReport(filtered,countsOnly){
   const r=reportData;
   const rows=filtered?selectedRows():r.rows;
-  const model=reportModel(r,rows,countsOnly,'Before v1.8.0');
+  const model=reportModel(r,rows,countsOnly,'Before v1.9.0');
   const html=$('#reportFormat').value==='html';
   const content=html?printableReport(model):textReport(model);
   const type=html?'text/html':'text/plain';
@@ -549,7 +592,11 @@ async function clean(i){
     out.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
   }catch(e){out.textContent=e.message}
 }
-document.addEventListener('dragover',e=>{e.preventDefault();$('.hero')?.classList.add('drag')});
+document.addEventListener('dragover',e=>{
+  e.preventDefault();
+  if(dlg.open||$('#scanBar')){e.dataTransfer.dropEffect='none';return}
+  $('.hero')?.classList.add('drag');
+});
 document.addEventListener('dragleave',()=>$('.hero')?.classList.remove('drag'));
 document.addEventListener('drop',e=>{e.preventDefault();$('.hero')?.classList.remove('drag');if(!dlg.open)receive([...e.dataTransfer.files])});
 go('home');

@@ -100,3 +100,7 @@ dialog:has(#bundle){width:min(625px,94vw)}
 #camera{max-height:42vh;background:#101923;border-radius:12px}
 #level{height:22px}
 #meetChecks label{cursor:pointer}
+#batchChoice{display:grid;gap:10px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+#batchChoice p{margin:2px 0 6px}
+#batchChoice small{display:block;margin-top:4px}
+#batchChoice button{white-space:normal}

@@ -22,7 +22,11 @@ async function fixture(name,parts){
  await page.goto(pathToFileURL(path.resolve(process.env.BEFORE_ENTRY||'index.html')).href);
  const click=t=>page.getByRole('button',{name:t,exact:true}).first().click();
  const expect=async t=>{await page.getByText(t,{exact:false}).first().waitFor()};
- const upload=async files=>page.locator('#picker').setInputFiles(files);
+ const choose=files=>page.locator('#picker').setInputFiles(files);
+ const upload=async files=>{
+   await choose(files);
+   if(await page.locator('#newBatch').isVisible())await click('开始新任务');
+ };
  const check=async()=>{await click('开始检查');await expect('检查明细')};
  const doc=await fixture('demo.docx',{
  'docProps/core.xml':'<cp:coreProperties xmlns:cp="c" xmlns:dc="d"><dc:creator>test author</dc:creator></cp:coreProperties>',
@@ -31,7 +35,7 @@ async function fixture(name,parts){
  fs.mkdirSync('work',{recursive:true});
  await page.screenshot({path:'work/home.png'});
  await require('./navigation.cjs')({page,click,expect});
- await require('./workflow.cjs')({page,click,expect,upload,check});
+ await require('./workflow.cjs')({page,click,expect,upload,choose,check});
  await require("./reports.cjs")({page,click,upload,check});
  await require("./printing.cjs")({page,click,expect,upload,check});
  await require("./rehearsal.cjs")({page,click,expect,upload,check,fixture});
@@ -52,6 +56,12 @@ async function fixture(name,parts){
  await click('开始检查');
  await page.waitForFunction(()=>typeof window.finishSlowFile==='function');
  await expect('slow.txt');
+ await page.evaluate(()=>{
+   const dataTransfer=new DataTransfer();
+   dataTransfer.items.add(new File(['ignored'],'ignored.txt'));
+   document.dispatchEvent(new DragEvent('drop',{dataTransfer}));
+ });
+ assert(await page.locator('#scanBar').isVisible());
  await page.keyboard.press('Escape');
  await expect('开始检查');
  await page.evaluate(()=>window.finishSlowFile());
@@ -136,6 +146,8 @@ async function fixture(name,parts){
  await expect('源稿.txt ↔ demo.pdf');
  await click('返回材料');assert.equal(await pairing.inputValue(),'0');
  await pairing.selectOption('skip');await check();
+ await choose(file);await expect('手动配对设置');await click('取消');
+ assert(await page.getByText('检查明细',{exact:true}).isVisible());
  assert.equal(await page.getByText('源稿段落匹配',{exact:false}).count(),0);
  await click('返回材料');await pairing.selectOption('0');
  await page.getByRole('button',{name:'移除',exact:true}).first().click();
