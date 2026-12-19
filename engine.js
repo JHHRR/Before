@@ -121,7 +121,11 @@ async function inspectOffice(f,add,opts){
     if(!refs&&!edits&&!notes.size)add(2,'正文审阅标记','未发现常见批注引用和增删修订');
   }else if(type==='pptx'){
     const pres=await xml(z,'ppt/presentation.xml',true);
-    const ids=elements(pres,'sldId');
+    // Section extensions also contain slide IDs. Only the presentation's
+    // direct slide list defines normal show order.
+    const root=pres.documentElement;
+    const list=[...root.children].find(el=>el.localName==='sldIdLst')||root;
+    const ids=[...list.children].filter(el=>el.localName==='sldId');
     const rel=await xml(z,'ppt/_rels/presentation.xml.rels',true);
     const order=new Map(elements(rel,'Relationship').map(r=>[r.getAttribute('Id'),r.getAttribute('Target')]));
     if(!ids.length)throw Error('无幻灯片');
@@ -131,25 +135,56 @@ async function inspectOffice(f,add,opts){
         const font=el.getAttribute('typeface');if(font&&!font.startsWith('+'))fonts.add(font);
       }
     }
+    const deck=[],slideWarnings=[];
+    // Keep the aggregate counts and all-hidden warning ahead of the per-slide
+    // detail limit. Do not retain speaker text beyond the displayed snippets.
     let hidden=0,notes=0;
     for(const [i,id] of ids.entries()){
       await checkpoint(opts,'检查幻灯片 · '+(i+1)+' / '+ids.length+' 页');
-      const target=order.get(id.getAttribute('r:id'));
+      const relationship=[...id.attributes].find(a=>a.localName==='id'&&a.namespaceURI);
+      const target=order.get(relationship?.value);
       if(!target)throw Error('缺少页面关系');
       const path=target.startsWith('/')?target.slice(1):'ppt/'+target;
       const slide=await xml(z,path,true), at='第 '+(i+1)+' 页';
-      if(['0','false'].includes(slide.documentElement.getAttribute('show'))){hidden++;add(1,'隐藏幻灯片',at)}
+      const skipped=['0','false','off'].includes(slide.documentElement.getAttribute('show'));
+      if(skipped){hidden++;slideWarnings.push(['隐藏幻灯片',at])}
       collectFonts(slide);
-      elements(slide,'p').forEach(p=>check.line(at,value(p,'t')));
+      let cue='',speaker='';
+      for(const p of elements(slide,'p')){
+        const text=value(p,'t');
+        check.line(at,text);
+        if(!cue&&text.trim())cue=text.trim().slice(0,140);
+      }
+      const title=elements(slide,'sp').find(shape=>['title','ctrTitle'].includes(elements(shape,'ph')[0]?.getAttribute('type')));
+      if(title)cue=value(title,'t').trim().slice(0,140)||cue;
       const links=await xml(z,path.replace(/([^/]+)$/,'_rels/$1.rels'));
       for(const r of links?elements(links,'Relationship'):[]){
         if(!/\/notesSlide$/.test(r.getAttribute('Type')))continue;
         const note=await xml(z,new URL(r.getAttribute('Target'),'https://local.invalid/'+path).pathname.slice(1),true);
-        const text=elements(note,'sp').filter(s=>!['sldNum','hdr','ftr','dt'].includes(elements(s,'ph')[0]?.getAttribute('type'))).map(s=>value(s,'t')).join('').trim();
-        if(text){notes++;add(1,'含演讲备注',at+' · '+text.slice(0,95))}
+        const text=elements(note,'sp').filter(s=>!['sldNum','hdr','ftr','dt'].includes(elements(s,'ph')[0]?.getAttribute('type'))).map(s=>{
+          const paragraphs=elements(s,'p');
+          return paragraphs.length?paragraphs.map(p=>value(p,'t')).join('\n'):value(s,'t');
+        }).join('\n').trim();
+        if(text){
+          if(!speaker)notes++;
+          speaker=text.length>1200?text.slice(0,1200)+'…':text;
+          slideWarnings.push(['含演讲备注',at+' · '+text.slice(0,95)]);
+        }
+      }
+      if(!skipped&&opts.decks)deck.push({number:i+1,cue,speaker});
+    }
+    const visible=ids.length-hidden;
+    if(!visible)add(0,'没有可放映页面','所有幻灯片均已隐藏，无法按可见页分配时间。');
+    if(opts.decks&&visible){
+      opts.decks.set(f,deck);
+      const seconds=opts.minutes?Math.round(Number(opts.minutes)*60):0;
+      if(seconds){
+        const pace=seconds<visible?'不足 1':'约 '+Math.round(seconds/visible);
+        add(2,'彩排参考','按 '+visible+' 页可见幻灯片平均每页'+pace+' 秒，跳过 '+hidden+' 页隐藏幻灯片。');
       }
     }
-    add(2,'已读取 '+ids.length+' 页','隐藏页 '+hidden+' · 非空备注 '+notes+' 页');
+    add(2,'已读取 '+ids.length+' 页','可见页 '+visible+' · 隐藏页 '+hidden+' · 非空备注 '+notes+' 页');
+    for(const [title,detail] of slideWarnings)add(1,title,detail);
     for(const p of paths.filter(p=>/^ppt\/theme\/theme\d+\.xml$/.test(p))){
       await checkpoint(opts,'核对演示主题');
       collectFonts(await xml(z,p));

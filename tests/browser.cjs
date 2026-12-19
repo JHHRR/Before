@@ -34,6 +34,7 @@ async function fixture(name,parts){
  await require('./workflow.cjs')({page,click,expect,upload,check});
  await require("./reports.cjs")({page,click,upload,check});
  await require("./printing.cjs")({page,click,expect,upload,check});
+ await require("./rehearsal.cjs")({page,click,expect,upload,check,fixture});
  // No history or stale report may be produced when cancelled mid-read.
  await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
  await page.evaluate(()=>{
@@ -76,6 +77,10 @@ async function fixture(name,parts){
      await upload('work/office/example.'+type);await check();
      for(const t of expected)await expect(t);
      assert.equal(await page.getByText('无法完整检查').count(),0);
+     if(type==='pptx'){
+       await click('计时彩排');await expect('Introduction');await expect('可见页 1 / 1');
+       await page.keyboard.press('Escape');
+     }
      await click('移除作者');await expect('另存副本');
      const saved=page.waitForEvent('download');await click('另存副本');
      await (await saved).saveAs('work/office/clean.'+type);
@@ -107,7 +112,8 @@ async function fixture(name,parts){
  'ppt/slides/_rels/slide5.xml.rels':'<Relationships><Relationship Type="x/notesSlide" Target="../notesSlides/notesSlide8.xml"/><Relationship Type="x/video" TargetMode="External" Target="file:///example.mp4"/></Relationships>',
  'ppt/notesSlides/notesSlide8.xml':'<notes><sp><t>speaker note</t></sp></notes>'});
  await upload(ppt);await page.locator('input[type=number]').fill('10');await check();
- for(const t of ['隐藏幻灯片','speaker note','example.mp4','600 秒'])await expect(t);
+ for(const t of ['隐藏幻灯片','speaker note','example.mp4','没有可放映页面'])await expect(t);
+ assert.equal(await page.getByRole('button',{name:'计时彩排'}).count(),0);
  const pdf=await PDFDocument.create();pdf.setAuthor('Demo');for(let i=0;i<3;i++)pdf.addPage();
  pdf.getPage(0).drawText('Before comparison example');
  const file={name:'demo.pdf',buffer:Buffer.from(await pdf.save()),mimeType:'application/pdf'};

@@ -69,7 +69,7 @@ function menu(){return `<aside id="sidebar" aria-label="导航"><div class="bran
 const scopes=[
  '检查 Office 批注、修订和作者，比较同名源稿与 PDF 的保存时间和段落，也支持纯文本占位词。',
  '填写明确要求，逐项匹配文件名、扩展名、大小和材料清单。可同时检查文件内容。',
- '选择 PPTX，检查隐藏页、备注、外部依赖和字体，估算每页讲解时间。',
+ '选择 PPTX，检查隐藏页、备注、外部依赖和字体。检查后可按可见页计时彩排。',
  '核对收件人格式、附件数量、引用历史和附件列表。可用《报告.pdf》标明正文中的文件名。',
  '查看图片与 JPEG 定位字段。在预览中拖动画框，导出遮挡后的 PNG。',
  '选择 ZIP，查找常见私密配置、缓存、日志和 README 中的本地路径。',
@@ -144,6 +144,7 @@ function start(i){
 }
 function go(p){
   if(suspended&&!['prep','report'].includes(p))restoreBatch();
+  if(p!=='report')liveDecks.clear();
   if(!['report','snapshot'].includes(p))reportData=null;
   token++;
   stopMedia();dlg.close();page=p;document.body.classList.remove('open');
@@ -316,7 +317,7 @@ function prep(){
     (files.length?'<div class="box">'+files.map((f,i)=>'<div class="row">'+format(f)+'<span class="grow"><b>'+esc(f.name)+'</b><small>'+size(f)+'</small></span>'+B('移除','removeFile('+i+')','link')+'</div>').join('')+'</div>':B(I('FolderOpen')+'选择文件或拖到这里','pick()','empty'));
   if(n!==6)html+=pairControls();
   if(n===1||n===3)html+=head(n===1?'提交要求':'附件清单',n===1?B('导入模板',"$('#templatePicker').click()",'link')+B('保存模板','exportTemplate()','link'):'')+'<div class="box pad stack">'+field('required','必需材料','如 成绩单, 课程说明 · 按文件名匹配，逗号分隔')+(n===1?field('keyword','每份文件名必须包含','如学号')+field('formats','允许的扩展名','例如 PDF, DOCX · 留空不限')+field('limit','单份大小上限（MiB）','不限','number'):'')+'</div>';
-  if(n===2)html+=head('汇报时长')+field('minutes','分钟','如 10','number');
+  if(n===2)html+=head('汇报时长')+field('minutes','每份演示的目标时长（分钟）','例如 10 · 留空只计时','number');
   if(n===6)html+=head('打印设置')+'<div class="box pad stack"><label><input type="checkbox" '+(opts.duplex?'checked':'')+' onchange="opts.duplex=this.checked"> 双面打印</label>'+field('copies','份数','默认 1','number')+field('price','每面价格（元）','默认 0.20','number')+
     field('range','打印页码','例如 1-3, 5 · 留空打印全部')+
     '<small>每个文件使用同一页码范围，逐份单独起印。仅影响估算和预览中的纸张位置，检查仍覆盖原文档。</small></div>';
@@ -327,6 +328,12 @@ async function run(fast=false){
   if(page==='snapshot')return;
   if(!files.length&&(![3,8].includes(n)||!opts.body?.trim()))return notify('请先添加材料或输入正文。');
   const o={...opts,mode:n,body:opts.body||'',to:opts.to||'',print:n===6,copies:Number(opts.copies||1),price:Number(opts.price||0.2)};
+  if(n===2){
+    if(document.querySelector('article input[type=number]:invalid')||
+       (o.minutes&&(!Number.isSafeInteger(Math.round(Number(o.minutes)*60))||Number(o.minutes)*60<1)))
+      return notify('请填写至少 1 秒的正数时长（单位为分钟），或留空。');
+    o.decks=new Map();
+  }
   if(o.print){
     if(files.some(f=>kind(f)!=='pdf'))return notify('打印检查仅支持 PDF。');
     if(document.querySelector('article input[type=number]:invalid'))return notify('请核对份数与价格，填写有效的非负数字。');
@@ -368,10 +375,6 @@ async function run(fast=false){
       await checkpoint(o,'正在读取文件');
       const found=await inspect(f,o);
       if(o.cancelled())return;
-      if(n===2&&o.minutes>0){
-        const count=found.find(x=>/^已读取 \d+ 页/.test(x.title));
-        if(count)found.push({level:2,title:'彩排参考',detail:'含隐藏页平均每页约 '+Math.round(o.minutes*60/parseInt(count.title.slice(4)))+' 秒',file:f.name});
-      }
       for(const row of found)row.indices=[i];
       rows.push(...found);
       $('#scanBar').value=i+1;
@@ -399,6 +402,7 @@ async function run(fast=false){
   rows.sort((a,b)=>rank(a)-rank(b));
   reportData={rows,mode:n,names:batch.map(f=>f.name),title:batch.map(f=>f.name).join('、')||data[n][0],time:new Date().toLocaleString('zh-CN')};
   if(keep){records.unshift(reportData);records.length=Math.min(records.length,30)}
+  liveDecks=o.decks||new Map();
   go('report');
   if(fast)modal('快速检查',summary(rows)+'<p>'+esc(reportData.title)+'</p>'+P('查看详情','dlg.close()'));
 }
@@ -410,7 +414,9 @@ function report(){
     if(kind(f)==='zip'&&f.size<=48*MB)return B('整理副本','repack('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(kind(f)==='pdf'&&f.size<=48*MB)return B('逐页预览','pdfView('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(pictures.includes(kind(f))&&f.size<=48*MB)return B('遮挡与导出','editPhoto('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
-    if(office.includes(kind(f))&&f.size<=48*MB&&rows.some(r=>r.indices?.includes(i)&&r.title.startsWith('含作者')))return B('移除作者','clean('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
+    const rehearse=liveDecks.has(f)?P('计时彩排','rehearseDeck('+i+')'):'';
+    if(office.includes(kind(f))&&f.size<=48*MB&&rows.some(r=>r.indices?.includes(i)&&r.title.startsWith('含作者')))return B('移除作者','clean('+i+')')+rehearse+(n===1?B('重命名副本','renameCopy('+i+')'):'');
+    if(rehearse)return rehearse;
     if(n===1)return B('重命名副本','renameCopy('+i+')');
     return '';
   });

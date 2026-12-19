@@ -66,3 +66,18 @@ kbd{font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:var(--muted)}
   #results .row:has(.pageJump) .grow{min-width:55%}
   #results .pageJump{margin-left:auto}
 }
+dialog:has(#rehearsal){width:min(520px,94vw)}
+.rehearsalTime{text-align:center;font-variant-numeric:tabular-nums;color:var(--muted);margin:16px 0 24px}
+.rehearsalTime strong{display:block;font-size:clamp(44px,12vw,68px);font-weight:600;line-height:1.2;color:var(--ink);letter-spacing:-.04em;overflow-wrap:anywhere}
+.rehearsalTime .over{color:var(--level-0);font-weight:650}
+#rehearsal progress{width:100%;height:7px;margin:10px 0 16px;accent-color:var(--blue)}
+#rehearsal .cue{min-height:108px;max-height:30vh;overflow:auto}
+.cue summary{cursor:pointer;color:var(--blue);margin:10px 0 0}
+.cue p{white-space:pre-wrap;margin:8px 0}
+.rehearsalButtons{margin:20px 0 12px;flex-wrap:wrap}
+.runResults{max-height:36vh;overflow:auto;font-variant-numeric:tabular-nums}
+@media(max-width:480px){
+  dialog:has(#rehearsal){padding:16px}
+  .rehearsalButtons{gap:6px}
+  .rehearsalButtons .btn{padding:9px;font-size:13px}
+}
