@@ -63,7 +63,7 @@ function nav(i,k,t,c){return B(I(k,c)+t,typeof i==='number'?'start('+i+')':"go('
 function menu(){return `<aside><div class="brand"><img src="assets/Before.svg" alt="">Before</div>${nav('home','PanelsTopLeft','工作台')}${nav('history','History','检查记录')}${nav('rules','SlidersHorizontal','规则库')}<small>检查场景</small>${data.map(([t,k,c],i)=>nav(i,k,t,c)).join('')}<footer><div>${nav('settings','Settings','设置')}</div></footer></aside>`}
 function toggle(){document.body.classList.toggle(innerWidth>850?'hide':'open')}
 const scopes=[
- '检查 Office 批注、修订和作者，比较同名源稿与 PDF 的保存时间，也支持纯文本占位词。',
+ '检查 Office 批注、修订和作者，比较同名源稿与 PDF 的保存时间和段落，也支持纯文本占位词。',
  '填写明确要求，逐项匹配文件名、大小和材料清单。可同时检查文件内容。',
  '选择 PPTX，检查隐藏页、备注、外部依赖和字体，估算每页讲解时间。',
  '核对收件人格式、正文中的附件提示、历史引用和附件列表。草稿不离开设备。',
@@ -74,7 +74,7 @@ const scopes=[
  '核对文案中的联系方式、行程提示和图片隐私。不会连接社交平台。'
 ];
 let n=0,page='home',files=[],records=[],keep=true,reportData=null,token=0,quick=false;
-let opts={},stream=null,ctx=null,frame=null,photoUrl=null;
+let opts={},stream=null,ctx=null,frame=null;
 const labels=['问题','复核','通过','未检查'];
 const size=f=>f.size>=MB?(f.size/MB).toFixed(2)+' MB':Math.ceil(f.size/1024)+' KB';
 const format=(f)=>tile(data[recommend(f)][1],data[recommend(f)][2]);
@@ -97,7 +97,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1>拖入文件，开始检查</h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.0.0　·　One last check.</div>';
+    '<div class="note">Before 1.1.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -107,9 +107,9 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.0.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.1.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
-function resetAll(){files=[];records=[];opts={};reportData=null;n=0;go('home')}
+function resetAll(){$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
 function recent(max){
   return '<div class="box">'+records.slice(0,max).map((r,i)=>B(tile(data[r.mode][1],data[r.mode][2])+'<span class="grow"><b>'+esc(r.title)+'</b><small>'+data[r.mode][0]+' · '+r.time+'</small></span>'+summary(r.rows)+I('ChevronRight'),'openRecord('+i+')','row')).join('')+'</div>';
 }
@@ -125,7 +125,7 @@ function openRecord(i){reportData=records[i];files=[];opts={};n=reportData.mode;
 function pick(fast=false){
   quick=fast;$('#picker').value='';$('#picker').click();
 }
-$('#picker').onchange=e=>receive([...e.target.files],quick);
+$('#picker').onchange=e=>{const chosen=[...e.target.files];e.target.value='';receive(chosen,quick)};
 function receive(incoming,fast=false){
   if(!incoming.length)return;
   const replace=page!=='prep'||fast||n===7;
@@ -153,6 +153,7 @@ async function run(fast=false){
   if(o.print&&(!Number.isInteger(o.copies)||o.copies<1||o.price<0||files.some(f=>kind(f)!=='pdf')))return notify('请使用 PDF，填写正整数份数和非负价格。');
   if(n===1&&o.limit&&!(o.limit>0))return notify('大小上限需要大于零。');
   const current=++token, batch=files.slice(), rows=crossCheck(batch,o);
+  o.texts=new Map();o.cancelled=()=>current!==token;
   $('article').innerHTML='<div class="hero"><img src="assets/folder.svg" alt=""><h2 id="progress">正在检查</h2><p>所有内容均在本机处理</p>'+B('取消',"go('prep')")+'</div>';
   for(const [i,f] of batch.entries()){
     if(current!==token)return;
@@ -167,6 +168,7 @@ async function run(fast=false){
     }
     rows.push(...found);
   }
+  rows.push(...compareText(o.texts));
   rows.sort((a,b)=>[0,1,3,2][a.level]-[0,1,3,2][b.level]);
   reportData={rows,mode:n,title:batch.map(f=>f.name).join('、')||data[n][0],time:new Date().toLocaleString('zh-CN')};
   if(keep){records.unshift(reportData);records.length=Math.min(records.length,30)}
@@ -176,8 +178,10 @@ async function run(fast=false){
 function report(){
   const {title,rows,time}=reportData;
   const buttons=files.map((f,i)=>{
-    if(pictures.includes(kind(f)))return B('遮挡与导出','editPhoto('+i+')');
-    if(office.includes(kind(f))&&rows.some(r=>r.file===f.name&&r.title.startsWith('含作者')))return B('移除作者','clean('+i+')');
+    if(kind(f)==='zip'&&f.size<=48*MB)return B('整理副本','repack('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
+    if(kind(f)==='pdf'&&f.size<=48*MB)return B('逐页预览','pdfView('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
+    if(pictures.includes(kind(f))&&f.size<=48*MB)return B('遮挡与导出','editPhoto('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
+    if(office.includes(kind(f))&&f.size<=48*MB&&rows.some(r=>r.file===f.name&&r.title.startsWith('含作者')))return B('移除作者','clean('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(n===1)return B('重命名副本','renameCopy('+i+')');
     return '';
   });
@@ -196,7 +200,7 @@ function save(blob,name){
 }
 function downloadReport(){
   const r=reportData;
-  save(new Blob(['Before v1.0.0 · '+r.time+'\n'+r.title+'\n\n'+r.rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n')],{type:'text/plain;charset=utf-8'}),'Before-report.txt');
+  save(new Blob(['Before v1.1.0 · '+r.time+'\n'+r.title+'\n\n'+r.rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n')],{type:'text/plain;charset=utf-8'}),'Before-report.txt');
 }
 function renameCopy(i){
   const f=files[i];modal('重命名副本','<p>原文件保持不变，扩展名自动保留。</p><input type="text" id="newName"><div class="actions">'+P('保存副本','renameSave('+i+')')+'</div>');
@@ -291,3 +295,78 @@ document.addEventListener('keydown',e=>{
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='o'&&!dlg.open){e.preventDefault();pick()}
 });
 go('home');
+
+async function pdfView(i){
+  const file=files[i];
+  modal('页面预览','<div class="flex center"><button id="prev" class="btn">上一页</button><span id="pageLabel">正在加载</span><button id="next" class="btn">下一页</button></div><p class="note">按文档页序显示，字体、颜色与实际打印可能有差异。</p><canvas id="sheet"></canvas>');
+  const canvas=$('#sheet'),info=$('#pageLabel'),prev=$('#prev'),next=$('#next');
+  try{
+    await withPDF(file,async doc=>{
+      if(!canvas.isConnected||!dlg.open)return;
+      let pageNo=1,closed=false,task;
+      const finished=new Promise(resolve=>dlg.addEventListener('close',()=>{
+        closed=true;task?.cancel();canvas.width=0;resolve();
+      },{once:true}));
+      async function draw(n){
+        prev.disabled=next.disabled=true;
+        pageNo=n;
+        try{
+          const page=await doc.getPage(n);if(closed)return;
+          const view=page.getViewport({scale:1});
+          const viewport=page.getViewport({scale:Math.min(1480/view.width,2000/view.height)});
+          canvas.width=viewport.width;canvas.height=viewport.height;
+          task=page.render({canvas,viewport,annotationMode:pdfjsLib.AnnotationMode.DISABLE});
+          await task.promise;page.cleanup();
+          info.textContent=n+' / '+doc.numPages+(opts.duplex?' · 第 '+Math.ceil(n/2)+' 张'+(n%2?'正面':'反面'):'');
+        }catch(e){if(!closed)info.textContent='本页预览失败'}
+        finally{prev.disabled=n===1;next.disabled=n===doc.numPages}
+      }
+      prev.onclick=()=>draw(pageNo-1);next.onclick=()=>draw(pageNo+1);
+      await draw(1);await finished;
+    });
+  }catch(e){info.textContent='无法预览此 PDF'}
+}
+
+// Work from the original binary only after the user explicitly requests a new ZIP.
+async function repack(i){
+  const f=files[i];
+  modal('整理 ZIP 副本','<p>勾选需要从新包排除的文件。默认全部保留，目录结构可能重新生成。未检查包内代码。</p><div id="zipList">正在读取目录…</div>');
+  const container=$('#zipList');
+  try{
+    const z=await archive(f);
+    const entries=Object.values(z.files).filter(e=>!e.dir);
+    if(!entries.length||entries.length>1200)throw Error('整理功能仅支持含 1–1200 个文件的 ZIP。');
+    const risks=new Set(reportData.rows.filter(r=>r.file===f.name&&['疑似私密配置','可能无需交付'].includes(r.title)).map(r=>r.detail.split(' · ')[0]));
+    entries.sort((a,b)=>Number(risks.has(b.name))-Number(risks.has(a.name))||a.name.localeCompare(b.name));
+    container.innerHTML='<div class="box zipEntries">'+entries.map((e,k)=>'<label class="row"><input type="checkbox" data-index="'+k+'"><span class="grow">'+esc(e.name)+'</span>'+(risks.has(e.name)?tag(1,'复核'):'')+'</label>').join('')+'</div><p id="zipCount"></p><div class="actions"><button class="btn primary">预览差异</button></div>';
+    const button=container.querySelector('button'),count=container.querySelector('#zipCount');
+    const selection=()=>[...container.querySelectorAll('input:checked')].map(el=>entries[+el.dataset.index].name);
+    container.onchange=()=>{
+      const len=selection().length;
+      count.textContent='排除 '+len+' 项 · 保留 '+(entries.length-len)+' 个文件';
+      button.disabled=len===0||len===entries.length;
+    };
+    container.onchange();
+    button.onclick=()=>{
+      const omit=selection();
+      container.innerHTML='<div class="tint zipEntries">'+omit.map(name=>'<div>− '+esc(name)+'</div>').join('')+'</div><p>原包保持不变。新包保留 '+(entries.length-omit.length)+' 个文件。请核对排除项。</p><div class="actions">'+B('重新选择','repack('+i+')')+'<button class="btn primary" id="zipSave">生成并复查</button></div>';
+      container.querySelector('#zipSave').onclick=async()=>{
+        container.textContent='正在重新打包…';
+        try{
+          const deleted=new Set(omit);
+          const expected=entries.filter(e=>!deleted.has(e.name)).map(e=>e.name).sort();
+          for(const name of omit)z.remove(name);
+          const blob=await z.generateAsync({type:'blob',compression:'DEFLATE'});
+          if(blob.size>48*MB)throw Error('生成结果超过 48 MB');
+          const copy=new File([blob],f.name.replace(/\.zip$/i,'_副本.zip'),{type:'application/zip'});
+          const check=await archive(copy);
+          const actual=Object.values(check.files).filter(e=>!e.dir).map(e=>e.name).sort();
+          if(JSON.stringify(expected)!==JSON.stringify(actual))throw Error('目录复核不一致，已取消导出');
+          const warnings=(await inspect(copy)).filter(r=>r.level<=1);
+          container.innerHTML='<p>目录复核一致 · '+actual.length+' 个文件，仍有 '+warnings.length+' 项需复核。</p><button class="btn primary">保存 ZIP 副本</button>';
+          container.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
+        }catch(e){container.textContent=e.message}
+      };
+    };
+  }catch(e){container.textContent=e.message}
+}

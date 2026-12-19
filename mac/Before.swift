@@ -55,7 +55,12 @@ final class Before: NSObject, NSApplicationDelegate, WKUIDelegate, WKDownloadDel
         webView.callAsyncJavaScript("""
             const f = new File(["TODO"],"example.txt");
             const rows = await inspect(f);
-            return !!document.querySelector(".hero") && rows[0].level === 1 && !!window.JSZip && !!window.PDFLib;
+            const pdf = await PDFLib.PDFDocument.create();
+            pdf.addPage().drawText("Before smoke test");
+            const doc = new File([await pdf.save()],"example.pdf");
+            const checks = await inspect(doc);
+            return !!document.querySelector(".hero") && rows[0].level === 1 && !!window.JSZip &&
+                checks.some(x => x.title.includes("非空白字符"));
             """, arguments:[:], in:nil, in:.page) { result in
             switch result {
             case .success(let value):

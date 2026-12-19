@@ -44,7 +44,7 @@ function inspectLines(lines,add){
   }else if(lines.some(([,s])=>s.trim()))add(2,'占位词检查','可读取文本中未匹配内置占位词');
   else add(3,'无可读取文字','未进行 OCR');
 }
-async function inspectOffice(f,add){
+async function inspectOffice(f,add,opts){
   const z=await archive(f), type=kind(f);
   const core=await xml(z,'docProps/core.xml');
   const fields=['creator','lastModifiedBy'].map(k=>core&&value(core,k).trim()).filter(Boolean);
@@ -120,6 +120,7 @@ async function inspectOffice(f,add){
     }
   }
   inspectLines(lines,add);
+  if(type!=='xlsx')opts.texts?.set(f,lines);
 }
 async function inspectPDF(f,add,opts){
   const doc=await PDFLib.PDFDocument.load(await f.arrayBuffer(),{updateMetadata:false,throwOnInvalidObject:true});
@@ -148,7 +149,8 @@ async function inspectPDF(f,add,opts){
     const {duplex,copies,price}=opts;
     add(2,'预计 '+Math.ceil(pages.length/(duplex?2:1))*copies+' 张纸','按每面 '+price+' 元，'+copies+' 份共 ¥'+(copies*pages.length*price).toFixed(2)+'，含文件内空白页');
   }
-  add(3,'正文与图像未检查','仅解析 PDF 属性、页面结构及注释，不判断正文、颜色或实际裁切');
+  await pdfText(f,add,opts);
+  add(3,'图像未检查','不判断颜色、隐私画面或实际裁切');
 }
 async function inspectZip(f,add){
   const z=await archive(f);
@@ -195,12 +197,13 @@ async function inspect(f,opts={}){
   try{
     if(f.size>48*MB||!f.size)throw Error('文件为空或超过 48 MB');
     const type=kind(f);
-    if(office.includes(type))await inspectOffice(f,add);
+    if(office.includes(type))await inspectOffice(f,add,opts);
     else if(type==='pdf')await inspectPDF(f,add,opts);
     else if(type==='zip')await inspectZip(f,add);
     else if(['txt','md','csv'].includes(type)){
       if(f.size>2*MB)throw Error('纯文本超过 2 MB');
-      inspectLines((await f.text()).split(/\r?\n/).map((s,i)=>['第 '+(i+1)+' 行',s]),add);
+      const lines=(await f.text()).split(/\r?\n/).map((s,i)=>['第 '+(i+1)+' 行',s]);
+      inspectLines(lines,add);opts.texts?.set(f,lines);
     }else if(pictures.includes(type)){
       const bitmap=await createImageBitmap(f);
       add(2,'图片尺寸',bitmap.width+' × '+bitmap.height+' px');bitmap.close();
@@ -241,4 +244,73 @@ function crossCheck(files,o){
     add(3,'发布前人工确认','仅匹配少量文字模式，不识别图文组合');
   }
   return out;
+}
+
+// Extract actual text, keeping page boundaries; never execute document actions.
+async function withPDF(file, action){
+  if(!globalThis.pdfjsLib||!globalThis.pdfjsWorker)throw Error('文本解析组件未就绪');
+  const task=pdfjsLib.getDocument({
+    data:new Uint8Array(await file.arrayBuffer()),useWorkerFetch:false,
+    isEvalSupported:false,disableFontFace:true,useWasm:false,
+    maxImageSize:16000000,verbosity:0
+  });
+  try{return await action(await task.promise)}
+  finally{await task.destroy()}
+}
+async function pdfText(f,add,opts){
+  try{
+    await withPDF(f,async doc=>{
+      const lines=[];
+      let count=0,empty=0;
+      for(let pageNo=1;pageNo<=Math.min(doc.numPages,120);pageNo++){
+        if(opts.cancelled?.())return;
+        const page=await doc.getPage(pageNo);
+        const data=await page.getTextContent();
+        let text='';
+        for(const item of data.items)if(item.str)text+=item.str+(item.hasEOL?'\n':'');
+        page.cleanup();
+        if(!text.trim())empty++;
+        count+=text.replace(/\s/g,'').length;
+        if(count>600000){add(3,'文本提取达到上限','超过 60 万个非空白字符，未做全文对照');return}
+        lines.push(['第 '+pageNo+' 页',text]);
+      }
+      if(doc.numPages>120)add(3,'文档较长','仅提取前 120 页，未做全文对照');
+      if(empty)add(3,empty+' 页未提取到文字','可能为扫描图片、空白页或字体编码问题，未做 OCR');
+      if(count){
+        add(2,'提取到 '+count.toLocaleString('zh-CN')+' 个非空白字符','含页眉和页脚，不等同于课程要求的正文字数');
+        inspectLines(lines,add);
+        if(doc.numPages<=120)opts.texts?.set(f,lines);
+      }
+    });
+  }catch(e){add(3,'PDF 文字未完整检查',e.message.slice(0,140))}
+}
+function compareText(texts){
+  const rows=[];
+  const key=f=>f.name.replace(/\.[^.]+$/,'').normalize().toLowerCase();
+  const clean=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\u00ad\u200b]/gu,'');
+  const files=[...texts.keys()];
+  for(const src of files.filter(f=>['docx','pptx','txt','md'].includes(kind(f)))){
+    const dest=files.filter(f=>kind(f)==='pdf'&&key(f)===key(src));
+    if(!dest.length)continue;
+    const file=src.name+' ↔ '+dest[0].name;
+    const add=(level,title,detail)=>rows.push({level,title,detail,file});
+    if(dest.length>1||files.filter(f=>kind(f)===kind(src)&&key(f)===key(src)).length>1){
+      add(3,'存在同名候选文件','请每次只选择一对源稿和导出件');continue;
+    }
+    const pdf=clean(texts.get(dest[0]).map(x=>x[1]).join(''));
+    const paras=texts.get(src).filter(x=>clean(x[1]).length>=10);
+    if(!paras.length||paras.length>3000||pdf.length<10){
+      add(3,'无法可靠对照文本','须有 1–3000 个至少 10 字符的源段落和可读 PDF 文字');continue;
+    }
+    let missing=0;
+    for(const [at,text] of paras){
+      if(!pdf.includes(clean(text))){
+        missing++;
+        if(missing<=5)add(1,'导出件未匹配到源稿段落',at+' · '+text.slice(0,100)+' · 请核对版本、排版或文字编码');
+      }
+    }
+    add(missing?1:2,'源稿段落匹配 '+(paras.length-missing)+' / '+paras.length,
+      '忽略空白与大小写，仅比对至少 10 字符的段落。未比较图片、顺序、重复次数或 PDF 增加的内容。');
+  }
+  return rows;
 }

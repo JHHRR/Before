@@ -15,6 +15,7 @@ async function fixture(name,parts){
  try{
  const page=await browser.newPage({viewport:{width:1240,height:840},acceptDownloads:true});
  const errors=[];
+ page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log(m.text().slice(0,200))});
  page.on('pageerror',e=>{errors.push(e.message);console.error(e)});
  page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())});
  page.setDefaultTimeout(5000);
@@ -46,11 +47,20 @@ async function fixture(name,parts){
  await upload(ppt);await page.locator('input[type=number]').fill('10');await check();
  for(const t of ['隐藏幻灯片','speaker note','example.mp4','600 秒'])await expect(t);
  const pdf=await PDFDocument.create();pdf.setAuthor('Demo');for(let i=0;i<3;i++)pdf.addPage();
+ pdf.getPage(0).drawText('Before comparison example');
  const file={name:'demo.pdf',buffer:Buffer.from(await pdf.save()),mimeType:'application/pdf'};
  await click('打印文件');await click('清空材料');await upload(file);
  await page.getByLabel('双面打印').check();await check();await expect('预计 2 张纸');await expect('0.60');
+ await expect('非空白字符');
+ await click('逐页预览');await expect('1 / 3');await click('下一页');await expect('2 / 3');await page.keyboard.press('Escape');
+ await upload([file,{name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Before comparison example\nMissing paragraph for review')}]);
+ await check();await expect('源稿段落匹配 1 / 2');await expect('Missing paragraph for review');
  await click('提交材料');await page.getByPlaceholder('如学号').fill('123');await check();await expect('文件名缺少');
  await upload(await fixture('test.zip',{'.env':'example','README.md':'/Users/example/work'}));await check();await expect('疑似私密配置');await expect('含本地路径');
+ await click('整理副本');await page.getByLabel('.env').check();await click('预览差异');await click('生成并复查');
+ const zipped=page.waitForEvent('download');await click('保存 ZIP 副本');
+ const repacked=await JSZip.loadAsync(fs.readFileSync(await (await zipped).path()));
+ assert.equal(repacked.file('.env'),null);assert.equal(await repacked.file('README.md').async('string'),'/Users/example/work');
  await upload({name:'bad.pdf',mimeType:'application/pdf',buffer:Buffer.from('bad')});await check();await expect('无法完整检查');
  await click('发送邮件');await click('清空材料');await page.locator('textarea').fill('附件');await check();await expect('列表为空');
  await click('公开发布');await page.locator('textarea').fill('离家');await check();await expect('可能透露行程');
