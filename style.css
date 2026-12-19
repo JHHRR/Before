@@ -46,3 +46,8 @@ kbd{font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:var(--muted)}
 .actionHint{display:block;border-top:1px solid var(--line);padding-top:10px}
 @media(max-width:850px){.paletteTrigger kbd{display:none}.open{overflow:hidden}.bar b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media(prefers-reduced-motion:reduce){button{transition:none}button:active{transform:none}}
+.workNotice{margin:18px 0;gap:12px;border:1px solid var(--line)}
+.workNotice small{display:block;margin-top:3px}
+.workNotice .link,.draftNote .link{flex:none}
+.workNotice .grow,.draftNote .grow{overflow-wrap:anywhere}
+@media(max-width:480px){.workNotice{flex-wrap:wrap;gap:8px}.workNotice .grow{min-width:125px}}

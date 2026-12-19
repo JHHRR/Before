@@ -1,0 +1,51 @@
+const assert=require('node:assert/strict');
+
+module.exports=async function testWorkflow({page,click,expect,upload,check}){
+  const file=name=>({name,mimeType:'text/plain',buffer:Buffer.from('Demo')});
+  const required=page.getByLabel('必需材料');
+  const body=page.locator('textarea');
+  async function quick(){
+    const chooser=page.waitForEvent('filechooser');
+    await click('快速检查');
+    await (await chooser).setFiles(file('temporary.txt'));
+    await click('查看详情');
+    await expect('临时检查');
+  }
+  await click('提交材料');await upload(file('sample.txt'));
+  await required.fill('sample');
+  await page.getByLabel('每份文件名必须包含').fill('sam');
+  await click('发送邮件');
+  assert.equal(await required.inputValue(),'');
+  await required.fill('notes');await body.fill('Hello\n<sample>');
+  await page.getByLabel('收件人').fill('test@example.org');
+  await click('提交材料');
+  assert.equal(await required.inputValue(),'sample');
+  assert.equal(await page.getByLabel('每份文件名必须包含').inputValue(),'sam');
+  await check();await click('发送邮件');
+  await click('检查记录');await page.locator('article .row').first().click();
+  await expect('只读历史报告');
+  assert.equal(await page.getByRole('button',{name:/重新检查|重命名副本/}).count(),0);
+  await page.keyboard.press('Control+Enter');
+  await page.getByLabel('搜索结果').fill('sample');
+  await click('返回当前任务');
+  await expect('sample.txt');
+  assert.equal(await required.inputValue(),'notes');
+  assert.equal(await page.getByLabel('收件人').inputValue(),'test@example.org');
+  await quick();await click('返回原任务');
+  assert.equal(await body.inputValue(),'Hello\n<sample>');
+  await quick();await click('工作台');await click('继续检查');
+  await expect('sample.txt');
+  assert.equal(await page.locator('article').getByText('temporary.txt').count(),0);
+  await click('检查记录');await page.locator('article .row').first().click();
+  await click('删除此记录');
+  assert.equal(await page.locator('article .row').count(),2);
+  await click('发送邮件');await click('清空材料');await click('工作台');
+  await click('继续检查');
+  assert.equal(await body.inputValue(),'Hello\n<sample>');
+  await click('清空输入');assert.equal(await body.inputValue(),'');
+  await click('提交材料');assert.equal(await required.inputValue(),'sample');
+  await click('工作台');await upload(file('fresh.txt'));
+  await click('提交材料');assert.equal(await required.inputValue(),'');
+  await click('设置');await click('清空会话');await click('工作台');
+  assert.equal(await page.getByRole('button',{name:'继续检查'}).count(),0);
+};

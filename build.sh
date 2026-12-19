@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-version=1.4.1
+version=1.5.0
 mkdir -p dist work
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/before-build-XXXXXX")
 web="$tmp/Before-Web"

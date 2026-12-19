@@ -59,7 +59,11 @@ const $=s=>document.querySelector(s),app=$('#app'),dlg=$('dialog'),I=(n,c='curre
 const B=(t,f,c='btn')=>`<button class="${c}" onclick="${f}">${t}</button>`,P=(t,f)=>B(t,f,'btn primary'),tile=(i,c)=>`<span class="tile" style="color:${c}">${I(i)}</span>`,head=(t,r='')=>`<div class="section flex"><h2 class="grow">${t}</h2>${r}</div>`,esc=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 const tag=(j,t)=>`<span class="tag" style="color:var(--level-${j})">${I(['CircleAlert','TriangleAlert','CircleCheck','CircleHelp'][j])}${t}</span>`
 function modal(t,s){dlg.setAttribute("aria-labelledby","dialogTitle");dlg.innerHTML=`<div class="flex"><h2 class="grow" id="dialogTitle">${t}</h2><button class="icon" aria-label="关闭" onclick="dlg.close()">${I('X')}</button></div>`+s;if(!dlg.open)dlg.showModal()}
-function nav(i,k,t,c){return B(I(k,c)+t,typeof i==='number'?'start('+i+')':"go('"+i+"')",page===i||(['prep','report'].includes(page)&&n===i)?'on':'')}
+// A closed dialog may still hold a preview, report text or a file handler.
+dlg.addEventListener('close',()=>{
+  if(!dlg.open)dlg.replaceChildren();
+});
+function nav(i,k,t,c){return B(I(k,c)+t,typeof i==='number'?'start('+i+')':"go('"+i+"')",page===i||(page==='snapshot'&&i==='history')||(['prep','report'].includes(page)&&n===i)?'on':'')}
 function menu(){return `<aside id="sidebar" aria-label="导航"><div class="brand"><img src="assets/Before.svg" alt="">Before</div>${nav('home','PanelsTopLeft','工作台')}${nav('history','History','检查记录')}${nav('rules','SlidersHorizontal','规则库')}<small>检查场景</small>${data.map(([t,k,c],i)=>nav(i,k,t,c)).join('')}<footer><div>${nav('settings','Settings','设置')}</div></footer></aside><div id="sidebarShade" aria-hidden="true" hidden onclick="toggle()"></div>`}
 
 const scopes=[
@@ -82,28 +86,81 @@ const format=(f)=>tile(data[recommend(f)][1],data[recommend(f)][2]);
 const recommend=f=>kind(f)==='pptx'?2:pictures.includes(kind(f))?4:kind(f)==='zip'?5:0;
 const notify=(text)=>modal('提示','<p>'+esc(text)+'</p>'+P('知道了','dlg.close()'));
 const field=(key,label,placeholder='',type='text')=>`<label>${label}<input type="${type}" step="any" min="0" placeholder="${placeholder}" oninput="opts['${key}']=this.value" value="${esc(String(opts[key]??'')).replaceAll('"','&quot;')}"></label>`;
+// Files and source/PDF pairings belong to one batch. Input fields belong to
+// their individual scenes. Neither is attached to history snapshots.
+let drafts=new Map(),suspended=null;
+function filled(values){
+  return Object.values(values).some(v=>typeof v==='string'?v.trim().length>0:!!v);
+}
+function inputScenes(){
+  return data.map((_,i)=>i).filter(i=>filled(i===n?opts:(drafts.get(i)||{})));
+}
+function hasWork(){
+  return files.length>0||inputScenes().length>0;
+}
+function beginBatch(mode){
+  choices.clear();drafts=new Map();opts={};files=[];n=mode;
+}
+function suspendBatch(){
+  if(!suspended&&hasWork())suspended={files,choices:new Map(choices),drafts,opts,n};
+}
+function restoreBatch(){
+  if(!suspended)return;
+  const active=suspended;
+  suspended=null;
+  files=active.files;drafts=active.drafts;opts=active.opts;n=active.n;
+  choices.clear();
+  for(const [src,pdf] of active.choices)choices.set(src,pdf);
+}
+function returnToBatch(){
+  restoreBatch();
+  go('prep');
+}
+function quickNotice(){
+  if(!suspended)return '';
+  return '<div class="flex tint workNotice"><span class="grow">临时检查 · 已保留原任务</span>'+
+    B('返回原任务','returnToBatch()','link')+'</div>';
+}
+function resumeCard(){
+  if(!hasWork())return '';
+  const scenes=inputScenes();
+  const description=scenes.length?'已填写 · '+scenes.map(i=>data[i][0]).join('、'):'当前场景 · '+data[n][0];
+  return '<div class="flex tint workNotice">'+tile(data[n][1],data[n][2])+
+    '<div class="grow"><b>当前材料 · '+files.length+' 份</b><small>'+description+'</small><small>在工作台重新选择或拖入文件将替换材料和输入。</small></div>'+
+    B('继续检查 '+I('ArrowRight'),"go('prep')",'link')+'</div>';
+}
+function clearFields(){
+  opts={};drafts.delete(n);go('prep');
+}
 function start(i){
   quick=false;
-  if(i!==n)opts={};
-  n=i;go('prep');
+  if(suspended)restoreBatch();
+  if(i!==n){
+    drafts.set(n,opts);
+    opts=drafts.get(i)||{};
+    n=i;
+  }
+  go('prep');
 }
 function go(p){
+  if(suspended&&!['prep','report'].includes(p))restoreBatch();
+  if(!['report','snapshot'].includes(p))reportData=null;
   token++;
   stopMedia();dlg.close();page=p;document.body.classList.remove('open');
-  const title={home:'工作台',history:'检查记录',settings:'设置',rules:'规则库',prep:data[n][0],report:'检查结果'}[p];
-  app.innerHTML=menu()+`<main><div class="bar"><button id="sidebarToggle" aria-controls="sidebar" class="icon" aria-label="切换侧栏" onclick="toggle()">${I('PanelLeft')}</button><b class="grow">${title}</b><span class="local">${I('ShieldCheck')}完全本地</span><button class="icon paletteTrigger" title="查找操作 (${modifier}K)" aria-label="查找操作" onclick="openPalette()">${I('Search')}<kbd>${modifier}K</kbd></button>${B(I('Zap')+'快速检查','pick(true)','quick')}</div><article tabindex="-1" aria-label="${title}">${({home,history:historyPage,settings,rules,prep,report})[p]()}</article></main>`;
+  const title={home:'工作台',history:'检查记录',settings:'设置',rules:'规则库',prep:data[n][0],report:'检查结果',snapshot:'历史报告'}[p];
+  app.innerHTML=menu()+`<main><div class="bar"><button id="sidebarToggle" aria-controls="sidebar" class="icon" aria-label="切换侧栏" onclick="toggle()">${I('PanelLeft')}</button><b class="grow">${title}</b><span class="local">${I('ShieldCheck')}完全本地</span><button class="icon paletteTrigger" title="查找操作 (${modifier}K)" aria-label="查找操作" onclick="openPalette()">${I('Search')}<kbd>${modifier}K</kbd></button>${B(I('Zap')+'快速检查','pick(true)','quick')}</div><article tabindex="-1" aria-label="${title}">${({home,history:historyPage,settings,rules,prep,report,snapshot:report})[p]()}</article></main>`;
   updateSidebar();
   $('aside .on')?.setAttribute('aria-current','page');
   document.title=title+' · Before';
   if(keyboardInput)$('article').focus({preventScroll:true});
-  if(p==='report')$('.filters button').setAttribute('aria-pressed','true');
+  if(['report','snapshot'].includes(p))$('.filters button').setAttribute('aria-pressed','true');
   window.scrollTo(0,0);
 }
 function home(){
-  return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
-    (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
+  return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+(hasWork()?'选择新一批':'选择文件'),'pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
+    resumeCard()+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.4.1　·　One last check.</div>';
+    '<div class="note">Before 1.5.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -113,9 +170,13 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.4.1')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.5.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
-function resetAll(){choices.clear();$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
+function resetAll(){
+  suspended=null;beginBatch(0);quick=false;records=[];reportData=null;
+  $('#picker').value='';$('#templatePicker').value='';
+  go('home');
+}
 function recent(max){
   return '<div class="box">'+records.slice(0,max).map((r,i)=>B(tile(data[r.mode][1],data[r.mode][2])+'<span class="grow"><b>'+esc(r.title)+'</b><small>'+data[r.mode][0]+' · '+r.time+'</small></span>'+summary(r.rows)+I('ChevronRight'),'openRecord('+i+')','row')).join('')+'</div>';
 }
@@ -127,7 +188,14 @@ function summary(rows){
   return tag(3,'暂无结果');
 }
 function historyPage(){return head('本次会话',B('清空记录',"records=[];go('history')",'link'))+(records.length?recent(30):'<p>尚无检查记录。关闭窗口后记录自动清空。</p>')}
-function openRecord(i){choices.clear();reportData=records[i];files=[];opts={};n=reportData.mode;go('report')}
+function openRecord(i){
+  reportData=records[i];go('snapshot');
+}
+function deleteRecord(){
+  if(page!=='snapshot')return;
+  records=records.filter(record=>record!==reportData);
+  go('history');
+}
 function pick(fast=false){
   quick=fast;$('#picker').value='';$('#picker').click();
 }
@@ -141,7 +209,11 @@ function receive(incoming,fast=false){
   const replace=page!=='prep'||fast||n===7;
   const next=replace?incoming:files.concat(incoming);
   if(next.length>20||next.reduce((s,f)=>s+f.size,0)>120*MB)return notify('每次最多 20 份材料，总计不超过 120 MB。');
-  if(replace){choices.clear();opts={};n=incoming.length===1?recommend(incoming[0]):0}
+  if(replace){
+    if(fast)suspendBatch();
+    else suspended=null;
+    beginBatch(incoming.length===1?recommend(incoming[0]):0);
+  }
   files=next;go('prep');if(fast)run(true);
 }
 function removeFile(i){
@@ -235,8 +307,11 @@ $('#templatePicker').onchange=async e=>{
 
 function prep(){
   const [title,icon,color,en]=data[n];
-  let html=`<div class="flex">${tile(icon,color)}<div><h1>${title}</h1><small>${en}</small></div></div><p>${scopes[n]}</p>`;
+  let html=quickNotice()+`<div class="flex">${tile(icon,color)}<div><h1>${title}</h1><small>${en}</small></div></div><p>${scopes[n]}</p>`;
   if(n===7)return html+meet();
+  if(filled(opts)){
+    html+='<div class="flex tint draftNote"><small class="grow">保留了本场景的输入，仅在本次任务中使用。</small>'+B('清空输入','clearFields()','link')+'</div>';
+  }
   html+=head('材料 · '+files.length, B(I('Plus')+'添加文件','pick()','link'))+
     (files.length?'<div class="box">'+files.map((f,i)=>'<div class="row">'+format(f)+'<span class="grow"><b>'+esc(f.name)+'</b><small>'+size(f)+'</small></span>'+B('移除','removeFile('+i+')','link')+'</div>').join('')+'</div>':B(I('FolderOpen')+'选择文件或拖到这里','pick()','empty'));
   if(n!==6)html+=pairControls();
@@ -247,6 +322,7 @@ function prep(){
   return html+'<div class="actions">'+B('清空材料',"choices.clear();files=[];go('prep')")+P('开始检查'+I('ArrowRight'),'run()')+'</div>';
 }
 async function run(fast=false){
+  if(page==='snapshot')return;
   if(!files.length&&(![3,8].includes(n)||!opts.body?.trim()))return notify('请先添加材料或输入正文。');
   const o={...opts,mode:n,body:opts.body||'',to:opts.to||'',print:n===6,copies:Number(opts.copies||1),price:Number(opts.price||0.2)};
   if(o.print&&(!Number.isInteger(o.copies)||o.copies<1||o.price<0||files.some(f=>kind(f)!=='pdf')))return notify('请使用 PDF，填写正整数份数和非负价格。');
@@ -315,9 +391,10 @@ async function run(fast=false){
   if(fast)modal('快速检查',summary(rows)+'<p>'+esc(reportData.title)+'</p>'+P('查看详情','dlg.close()'));
 }
 function report(){
-  const {title,rows,time}=reportData;
-  const editable=files.length>0||!!opts.body?.trim();
-  const buttons=files.map((f,i)=>{
+  const {title,rows,time,mode}=reportData;
+  const historical=page==='snapshot';
+  const editable=!historical&&(files.length>0||!!opts.body?.trim());
+  const buttons=historical?[]:files.map((f,i)=>{
     if(kind(f)==='zip'&&f.size<=48*MB)return B('整理副本','repack('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(kind(f)==='pdf'&&f.size<=48*MB)return B('逐页预览','pdfView('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(pictures.includes(kind(f))&&f.size<=48*MB)return B('遮挡与导出','editPhoto('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
@@ -325,7 +402,13 @@ function report(){
     if(n===1)return B('重命名副本','renameCopy('+i+')');
     return '';
   });
-  return B(I('ChevronLeft')+(editable?'返回材料':'新检查'),"go('prep')",'link')+head(esc(title),summary(rows))+'<p>'+data[n][0]+' · '+time+'</p>'+
+  const top=historical?
+    '<div class="flex">'+B(I('ChevronLeft')+'返回检查记录',"go('history')",'link')+
+    '<span class="grow"></span>'+B('删除此记录','deleteRecord()','link')+'</div>'+
+    '<div class="flex tint workNotice"><span class="grow">只读历史报告 · 未保留原文件</span>'+
+    (hasWork()?B('返回当前任务',"go('prep')",'link'):'')+'</div>':
+    quickNotice()+B(I('ChevronLeft')+(editable?'返回材料':'新检查'),"go('prep')",'link');
+  return top+head(esc(title),summary(rows))+'<p>'+data[mode][0]+' · '+time+'</p>'+
     buttons.map((b,i)=>b?'<div class="row tint"><span class="grow">'+esc(files[i].name)+'</span>'+b+'</div>':'').join('')+
     head('检查明细',B(I('Download')+'导出报告','exportOptions()','link'))+
     reportTools()+
@@ -405,7 +488,7 @@ function downloadReport(filtered,countsOnly){
   const scope=rows.length===r.rows.length?'全部检查项':'部分检查项 · 已筛选';
   const counts=labels.map((label,i)=>label+' '+rows.filter(x=>x.level===i).length+' 项').join('　');
   const body=countsOnly?'':rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n');
-  const text=['Before v1.4.1 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
+  const text=['Before v1.5.0 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
   save(new Blob([text],{type:'text/plain;charset=utf-8'}),countsOnly?'Before-summary.txt':'Before-report.txt');
   dlg.close();
 }

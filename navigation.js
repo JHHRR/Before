@@ -38,7 +38,9 @@ function availableCommands(){
   if((page==='prep'&&n!==7)||(page==='report'&&(files.length||opts.body?.trim()))){
     add('run',page==='prep'?'开始检查':'重新检查','ListChecks',modifier+'Enter',()=>run());
   }
-  if(page==='report'){
+  if(suspended)add('resume','返回原任务','ChevronLeft','',returnToBatch);
+  if(page==='snapshot'&&hasWork())add('resume','返回当前任务','ChevronLeft','',()=>go('prep'));
+  if(page==='report'||page==='snapshot'){
     add('find','搜索检查结果','Search',modifier+'F',()=>{const field=$('.report-tools input');field.focus();field.select()});
     add('export','导出报告','Download',modifier+'E',exportOptions);
   }
