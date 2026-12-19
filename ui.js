@@ -64,9 +64,9 @@ function menu(){return `<aside><div class="brand"><img src="assets/Before.svg" a
 function toggle(){document.body.classList.toggle(innerWidth>850?'hide':'open')}
 const scopes=[
  '检查 Office 批注、修订和作者，比较同名源稿与 PDF 的保存时间和段落，也支持纯文本占位词。',
- '填写明确要求，逐项匹配文件名、大小和材料清单。可同时检查文件内容。',
+ '填写明确要求，逐项匹配文件名、扩展名、大小和材料清单。可同时检查文件内容。',
  '选择 PPTX，检查隐藏页、备注、外部依赖和字体，估算每页讲解时间。',
- '核对收件人格式、正文中的附件提示、历史引用和附件列表。草稿不离开设备。',
+ '核对收件人格式、附件数量、引用历史和附件列表。可用《报告.pdf》标明正文中的文件名。',
  '查看图片与 JPEG 定位字段。在预览中拖动画框，导出遮挡后的 PNG。',
  '选择 ZIP，查找常见私密配置、缓存、日志和 README 中的本地路径。',
  '读取 PDF 尺寸、页数与方向，按装订方式和单面价格估算费用。',
@@ -98,7 +98,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1>拖入文件，开始检查</h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.2.0　·　One last check.</div>';
+    '<div class="note">Before 1.3.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -108,7 +108,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.2.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.3.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){choices.clear();$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
 function recent(max){
@@ -164,6 +164,66 @@ function pairControls(){
   return head('源稿与导出件')+'<div class="box pad stack">'+controls+
     '<small>逐份指定要对照的 PDF。仅核对可提取的文字和修改时间，不比较图片或版式。</small></div>';
 }
+// No scripts, expressions, model calls, file paths or saved file contents in rules.
+const submissionFields=[
+  ['required','必需材料'],['keyword','文件名关键词'],['formats','允许的扩展名'],['limit','单份大小上限（MiB）']
+];
+function validateSubmission(rules,allowEmpty=false){
+  if(!rules||Array.isArray(rules)||typeof rules!=='object')throw Error('不支持此模板格式。');
+  const supported=new Set(submissionFields.map(([key])=>key));
+  if(Object.keys(rules).some(k=>!supported.has(k)))throw Error('模板包含未知检查项，请使用 Before 导出的模板。');
+  const checked={};
+  for(const [key] of submissionFields){
+    const value=rules[key]??'';
+    if(typeof value!=='string'||value.length>2048||/[\u0000-\u001f]/.test(value))
+      throw Error('模板字段应为不超过 2048 字符的单行文字。');
+    checked[key]=value.trim();
+  }
+  if(!allowEmpty&&!Object.values(checked).some(Boolean))throw Error('请至少填写一条要求，再保存为模板。');
+  if(checked.limit&&(!Number.isFinite(+checked.limit)||!(+checked.limit>0)||!/^\d*\.?\d+(?:e[+-]?\d+)?$/i.test(checked.limit)))
+    throw Error('大小上限需要填写大于零的数字。');
+  if(checked.formats&&(!formatList(checked.formats).length||formatList(checked.formats).some(x=>!/^[a-z0-9]{1,12}$/.test(x))))
+    throw Error('请输入扩展名，用逗号分隔，例如 PDF, DOCX。');
+  if(checked.required&&(!ruleList(checked.required).length||ruleList(checked.required).length>60))
+    throw Error('必需材料请填写 1 至 60 项，以逗号分隔。');
+  return checked;
+}
+function showSubmissionRules(rules,importing){
+  const rows=submissionFields.map(([key,label])=>
+    '<div class="row"><span class="grow"><small>'+label+'</small><b>'+esc(rules[key]||'不限')+'</b></span></div>').join('');
+  modal(importing?'核对模板内容':'保存为本地模板',
+    '<div class="box">'+rows+'</div><p>'+(importing?
+      '应用后将替换当前提交要求，保留已选文件。':'模板仅保存以上四项，可能包含学号等个人信息。分享前请核对。')+
+    '</p><div class="actions">'+B('取消','dlg.close()')+'<button class="btn primary" id="acceptTemplate">'+
+    (importing?'应用模板':'保存 JSON')+'</button></div>');
+  $('#acceptTemplate').onclick=()=>{
+    if(importing){opts=rules;go('prep')}
+    else {
+      const payload=JSON.stringify({schema:'before.submit.v1',rules},null,2);
+      save(new Blob([payload],{type:'application/json'}),'Before-submit.json');
+      dlg.close();
+    }
+  };
+}
+function exportTemplate(){
+  try{showSubmissionRules(validateSubmission(opts),false)}
+  catch(e){notify(e.message)}
+}
+$('#templatePicker').onchange=async e=>{
+  const file=e.target.files[0],active=token;
+  e.target.value='';
+  if(!file)return;
+  if(file.size>32768)return notify('模板文件不能超过 32 KiB。');
+  try{
+    const body=JSON.parse(await file.text());
+    if(active!==token||n!==1||page!=='prep')return;
+    if(body?.schema!=='before.submit.v1')throw Error('请选择 Before 提交要求模板。');
+    showSubmissionRules(validateSubmission(body.rules),true);
+  }catch(e){
+    if(active===token)notify(e instanceof SyntaxError?'模板不是有效的 JSON 文件。':e.message);
+  }
+};
+
 function prep(){
   const [title,icon,color,en]=data[n];
   let html=`<div class="flex">${tile(icon,color)}<div><h1>${title}</h1><small>${en}</small></div></div><p>${scopes[n]}</p>`;
@@ -171,7 +231,7 @@ function prep(){
   html+=head('材料 · '+files.length, B(I('Plus')+'添加文件','pick()','link'))+
     (files.length?'<div class="box">'+files.map((f,i)=>'<div class="row">'+format(f)+'<span class="grow"><b>'+esc(f.name)+'</b><small>'+size(f)+'</small></span>'+B('移除','removeFile('+i+')','link')+'</div>').join('')+'</div>':B(I('FolderOpen')+'选择文件或拖到这里','pick()','empty'));
   if(n!==6)html+=pairControls();
-  if(n===1||n===3)html+=head('提交要求')+'<div class="box pad stack">'+field('required','必需材料','如 成绩单, 课程说明 · 按文件名匹配，逗号分隔')+(n===1?field('keyword','每份文件名必须包含','如学号')+field('limit','单份大小上限（MB）','不限','number'):'')+'</div>';
+  if(n===1||n===3)html+=head(n===1?'提交要求':'附件清单',n===1?B('导入模板',"$('#templatePicker').click()",'link')+B('保存模板','exportTemplate()','link'):'')+'<div class="box pad stack">'+field('required','必需材料','如 成绩单, 课程说明 · 按文件名匹配，逗号分隔')+(n===1?field('keyword','每份文件名必须包含','如学号')+field('formats','允许的扩展名','例如 PDF, DOCX · 留空不限')+field('limit','单份大小上限（MiB）','不限','number'):'')+'</div>';
   if(n===2)html+=head('汇报时长')+field('minutes','分钟','如 10','number');
   if(n===6)html+=head('打印设置')+'<div class="box pad stack"><label><input type="checkbox" '+(opts.duplex?'checked':'')+' onchange="opts.duplex=this.checked"> 双面打印</label>'+field('copies','份数','默认 1','number')+field('price','每面价格（元）','默认 0.20','number')+'</div>';
   if(n===3||n===8)html+=head('文案')+(n===3?field('to','收件人','name@example.com'):'')+'<textarea placeholder="粘贴正文" oninput="opts.body=this.value">'+esc(opts.body||'')+'</textarea>';
@@ -181,7 +241,11 @@ async function run(fast=false){
   if(!files.length&&(![3,8].includes(n)||!opts.body?.trim()))return notify('请先添加材料或输入正文。');
   const o={...opts,mode:n,body:opts.body||'',to:opts.to||'',print:n===6,copies:Number(opts.copies||1),price:Number(opts.price||0.2)};
   if(o.print&&(!Number.isInteger(o.copies)||o.copies<1||o.price<0||files.some(f=>kind(f)!=='pdf')))return notify('请使用 PDF，填写正整数份数和非负价格。');
-  if(n===1&&o.limit&&!(o.limit>0))return notify('大小上限需要大于零。');
+  if(n===1){
+    try{Object.assign(o,validateSubmission(opts,true))}
+    catch(e){return notify(e.message)}
+  }
+  if(n===3&&ruleList(o.required).length>60)return notify('单次最多核对 60 项必需材料。');
   const current=++token, batch=files.slice(), rows=crossCheck(batch,o);
   o.texts=new Map();o.cancelled=()=>current!==token;
   $('article').innerHTML='<div class="hero"><img src="assets/folder.svg" alt=""><h2 id="progress">正在检查</h2><p>所有内容均在本机处理</p>'+B('取消',"go('prep')")+'</div>';
@@ -196,41 +260,97 @@ async function run(fast=false){
       const count=found.find(x=>/^已读取 \d+ 页/.test(x.title));
       if(count)found.push({level:2,title:'彩排参考',detail:'含隐藏页平均每页约 '+Math.round(o.minutes*60/parseInt(count.title.slice(4)))+' 秒',file:f.name});
     }
+    for(const row of found)row.indices=[i];
     rows.push(...found);
   }
-  rows.push(...compareText(o.texts,versionPairs(batch,choices)));
+  rows.push(...compareText(o.texts,versionPairs(batch,choices),batch));
   rows.sort((a,b)=>[0,1,3,2][a.level]-[0,1,3,2][b.level]);
-  reportData={rows,mode:n,title:batch.map(f=>f.name).join('、')||data[n][0],time:new Date().toLocaleString('zh-CN')};
+  reportData={rows,mode:n,names:batch.map(f=>f.name),title:batch.map(f=>f.name).join('、')||data[n][0],time:new Date().toLocaleString('zh-CN')};
   if(keep){records.unshift(reportData);records.length=Math.min(records.length,30)}
   go('report');
   if(fast)modal('快速检查',summary(rows)+'<p>'+esc(reportData.title)+'</p>'+P('查看详情','dlg.close()'));
 }
 function report(){
   const {title,rows,time}=reportData;
+  const editable=files.length>0||!!opts.body?.trim();
   const buttons=files.map((f,i)=>{
     if(kind(f)==='zip'&&f.size<=48*MB)return B('整理副本','repack('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(kind(f)==='pdf'&&f.size<=48*MB)return B('逐页预览','pdfView('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(pictures.includes(kind(f))&&f.size<=48*MB)return B('遮挡与导出','editPhoto('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
-    if(office.includes(kind(f))&&f.size<=48*MB&&rows.some(r=>r.file===f.name&&r.title.startsWith('含作者')))return B('移除作者','clean('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
+    if(office.includes(kind(f))&&f.size<=48*MB&&rows.some(r=>r.indices?.includes(i)&&r.title.startsWith('含作者')))return B('移除作者','clean('+i+')')+(n===1?B('重命名副本','renameCopy('+i+')'):'');
     if(n===1)return B('重命名副本','renameCopy('+i+')');
     return '';
   });
-  return B(I('ChevronLeft')+(files.length?'返回材料':'新检查'),"go('prep')",'link')+head(esc(title),summary(rows))+'<p>'+data[n][0]+' · '+time+'</p>'+
+  return B(I('ChevronLeft')+(editable?'返回材料':'新检查'),"go('prep')",'link')+head(esc(title),summary(rows))+'<p>'+data[n][0]+' · '+time+'</p>'+
     buttons.map((b,i)=>b?'<div class="row tint"><span class="grow">'+esc(files[i].name)+'</span>'+b+'</div>':'').join('')+
-    head('检查明细',B(I('Download')+'导出报告','downloadReport()','link'))+
-    '<div class="flex filters">'+['全部',...labels].map((t,i)=>B(t,'filterRows('+(i-1)+')',i?'link':'quick')).join('')+'</div>'+
-    '<div class="box" id="results">'+results(-1)+'</div><div class="actions">'+B('回到工作台',"go('home')")+(files.length?P('重新检查','run()'):'')+'</div><div class="note">结果仅覆盖已检查项，请自行确认交付版本。</div>';
+    head('检查明细',B(I('Download')+'导出报告','exportOptions()','link'))+
+    reportTools()+
+    '<div class="box" id="results">'+results(rows)+'</div><div class="actions">'+B('回到工作台',"go('home')")+(editable?P('重新检查','run()'):'')+'</div><div class="note">结果仅覆盖已检查项，请自行确认交付版本。</div>';
 }
-function results(level){
-  return reportData.rows.filter(r=>level<0||r.level===level).map(r=>'<div class="row">'+tag(r.level,labels[r.level])+'<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(r.file)+'</small></span></div>').join('')||'<div class="pad">没有此类结果</div>';
+function reportTools(){
+  const options=reportData.names.map((name,i)=>`<option value="${i}">${i+1} · ${esc(name)}</option>`);
+  const hasGlobal=reportData.rows.some(r=>!r.indices?.length);
+  return `<div class="report-tools">
+    <input type="search" maxlength="160" aria-label="搜索结果" placeholder="搜索标题、依据或文件名" oninput="filterRows()">
+    <select aria-label="按材料筛选" onchange="filterRows()">
+      <option value="all">全部材料</option>
+      ${hasGlobal?'<option value="global">整批检查项</option>':''}
+      ${options.join('')}
+    </select></div>
+    <div class="flex filters" data-level="-1">${['全部',...labels].map((t,i)=>B(t,'filterRows('+(i-1)+')',i?'link':'quick')).join('')}</div>
+    <div class="flex report-count"><small class="grow" id="count" aria-live="polite">共 ${reportData.rows.length} 项</small>
+    ${B('重置筛选','resetFilters()','link')}</div>`;
 }
-function filterRows(level){$('#results').innerHTML=results(level);document.querySelectorAll('.filters button').forEach((b,i)=>b.className=i===level+1?'quick':'link')}
+function selectedRows(){
+  const level=Number($('.filters').dataset.level);
+  const query=$('.report-tools input').value.trim().normalize().toLowerCase();
+  const choice=$('.report-tools select').value;
+  return reportData.rows.filter(r=>{
+    if(level!==-1&&r.level!==level)return false;
+    if(choice==='global'&&r.indices?.length)return false;
+    if(choice!=='all'&&choice!=='global'&&!r.indices?.includes(+choice))return false;
+    return !query||[r.title,r.detail,r.file].some(s=>s.normalize().toLowerCase().includes(query));
+  });
+}
+function results(rows){
+  return rows.map(r=>'<div class="row">'+tag(r.level,labels[r.level])+'<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(r.file)+'</small></span></div>').join('')||'<div class="pad">没有匹配的检查项。请调整筛选条件。</div>';
+}
+function filterRows(level){
+  if(level!==undefined) $('.filters').dataset.level=level;
+  const rows=selectedRows();
+  $('#results').innerHTML=results(rows);
+  $('#count').textContent='显示 '+rows.length+' / '+reportData.rows.length+' 项';
+  document.querySelectorAll('.filters button').forEach((b,i)=>{
+    const active=i===Number($('.filters').dataset.level)+1;
+    b.className=active?'quick':'link';
+    b.setAttribute('aria-pressed',String(active));
+  });
+}
+function resetFilters(){
+  $('.report-tools input').value='';
+  $('.report-tools select').value='all';
+  filterRows(-1);
+}
+function exportOptions(){
+  const rows=selectedRows();
+  const all=reportData.rows;
+  modal('导出报告','<p>详细报告含文件名、路径、批注或原文片段。仅需分享数量时，请使用匿名统计。</p>'+
+    '<div class="stack"><div>'+B('仅导出匿名统计 · 当前 '+rows.length+' 项','downloadReport(true,true)')+'</div>'+
+    (rows.length&&rows.length<all.length?'<div>'+B('导出筛选结果 · '+rows.length+' 项','downloadReport(true,false)')+'</div>':'')+
+    '<div>'+P('导出全部详情 · '+all.length+' 项','downloadReport(false,false)')+'</div></div>');
+}
+function downloadReport(filtered,countsOnly){
+  const r=reportData;
+  const rows=filtered?selectedRows():r.rows;
+  const scope=rows.length===r.rows.length?'全部检查项':'部分检查项 · 已筛选';
+  const counts=labels.map((label,i)=>label+' '+rows.filter(x=>x.level===i).length+' 项').join('　');
+  const body=countsOnly?'':rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n');
+  const text=['Before v1.3.0 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
+  save(new Blob([text],{type:'text/plain;charset=utf-8'}),countsOnly?'Before-summary.txt':'Before-report.txt');
+  dlg.close();
+}
 function save(blob,name){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name.replace(/[\\/]/g,'_');document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-}
-function downloadReport(){
-  const r=reportData;
-  save(new Blob(['Before v1.2.0 · '+r.time+'\n'+r.title+'\n\n'+r.rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n')],{type:'text/plain;charset=utf-8'}),'Before-report.txt');
 }
 function renameCopy(i){
   const f=files[i];modal('重命名副本','<p>原文件保持不变，扩展名自动保留。</p><input type="text" id="newName"><div class="actions">'+P('保存副本','renameSave('+i+')')+'</div>');
@@ -366,7 +486,7 @@ async function repack(i){
     const z=await archive(f);
     const entries=Object.values(z.files).filter(e=>!e.dir);
     if(!entries.length||entries.length>1200)throw Error('整理功能仅支持含 1–1200 个文件的 ZIP。');
-    const risks=new Set(reportData.rows.filter(r=>r.file===f.name&&['疑似私密配置','可能无需交付'].includes(r.title)).map(r=>r.detail.split(' · ')[0]));
+    const risks=new Set(reportData.rows.filter(r=>r.indices?.includes(i)&&['疑似私密配置','可能无需交付'].includes(r.title)).map(r=>r.detail.split(' · ')[0]));
     entries.sort((a,b)=>Number(risks.has(b.name))-Number(risks.has(a.name))||a.name.localeCompare(b.name));
     container.innerHTML='<div class="box zipEntries">'+entries.map((e,k)=>'<label class="row"><input type="checkbox" data-index="'+k+'"><span class="grow">'+esc(e.name)+'</span>'+(risks.has(e.name)?tag(1,'复核'):'')+'</label>').join('')+'</div><p id="zipCount"></p><div class="actions"><button class="btn primary">预览差异</button></div>';
     const button=container.querySelector('button'),count=container.querySelector('#zipCount');

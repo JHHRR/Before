@@ -14,3 +14,7 @@ h2,.tint,small{overflow-wrap:anywhere}label{display:block}input[type=number]{fon
 button:disabled{opacity:.42;cursor:default}#sheet{cursor:default;touch-action:auto;border:1px solid var(--line)}dialog:has(#sheet) .flex.center{position:sticky;top:0;background:var(--bg);padding:6px;z-index:2}.row.tint{flex-wrap:wrap}.row.tint .grow{min-width:100px}
 .zipEntries{max-height:46vh;overflow:auto}.zipEntries .row{padding:10px}.zipEntries label:hover{background:var(--soft)}dialog:has(#zipList){width:min(620px,94vw)}
 .pair{overflow-wrap:anywhere}.pair select{margin-top:7px;min-width:0;text-overflow:ellipsis}
+.report-tools{display:grid;grid-template-columns:3fr 2fr;gap:12px}
+.report-tools input,.report-tools select{min-width:0;width:100%;text-overflow:ellipsis;color:var(--ink);background:var(--soft);border:1px solid var(--line);padding:10px 12px;border-radius:10px;font:inherit}
+.report-count{margin-bottom:8px}.filters{margin-bottom:4px}
+@media(max-width:540px){.report-tools{grid-template-columns:1fr}.filters{gap:5px}.filters button{font-size:12px;padding:6px}}

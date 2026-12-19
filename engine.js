@@ -232,29 +232,86 @@ function versionPairs(files, choices=new Map()){
   });
 }
 
+// Evidence for a user-specified requirement always includes the observed value.
+function ruleList(value=''){
+  return [...new Set(value.split(/[,，、;；\n]/).map(x=>x.trim()).filter(Boolean))];
+}
+function formatList(value=''){
+  return ruleList(value).map(x=>x.toLowerCase().replace(/^\./,''));
+}
+function mailChecks(files,o,add){
+  const address=o.to.trim();
+  if(!/^[^\s@,;，；<>]+@[^\s@,;，；<>]+\.[^\s@,;，；<>]+$/.test(address))
+    add(1,'请检查收件人','请输入单个完整邮箱地址');
+  else add(2,'收件人格式','地址格式符合基本规则，域名为 '+address.split('@')[1]+'，未验证地址是否存在');
+
+  const quoted=/(?:^|\n)\s*(?:-+\s*Original Message|转发邮件|From:|发件人[：:]|>)/i.exec(o.body);
+  const current=quoted?o.body.slice(0,quoted.index):o.body;
+  if(quoted)add(1,'疑似历史引用','请确认旧邮件是否适合转发。附件提示仅检查引用前的内容。');
+  if(!current.trim())add(1,'未填写邮件正文','请确认是否需要说明所附材料');
+  const count=current.match(/(?:附件(?:共|有|为)?|随信附上|附上)\s*([0-9]{1,2}|[一二两三四五六七八九十])\s*(?:份|个|件)(?:附件|材料|文件)?/);
+  if(count){
+    const promised=Number(count[1])||('一二三四五六七八九十'.indexOf(count[1].replace('两','二'))+1);
+    if(promised!==files.length)add(1,'附件数量可能不一致','正文提到「'+count[0]+'」，实际选择 '+files.length+' 个文件。请核对压缩包和合并材料。');
+  }
+  if(!files.length&&/附件|随信|附上|attach/i.test(current)&&!/无附件|没有附件|无需附件|no attachments?\b/i.test(current))
+    add(1,'正文提到附件，列表为空','请确认实际邮件中的附件');
+  // Only infer exact names from explicit delimiters. Ordinary prose is ambiguous.
+  const mentions=new Set();
+  for(const match of current.matchAll(/[《「“"【](.{1,150}?\.[a-z0-9]{1,8})[》」”"】]/gi)){
+    const filename=match[1];
+    if(/[《「“"【》」”】]/.test(filename)||mentions.has(filename))continue;
+    mentions.add(filename);
+    const found=files.find(f=>f.name.normalize().toLowerCase()===filename.normalize().toLowerCase());
+    if(found)add(2,'正文文件名与附件一致',filename,found);
+    else add(1,'正文文件名未在附件中找到',filename+' · 请检查是否改名、遗漏或仅作引用');
+    if(mentions.size>=30){add(3,'正文引用过多','仅核对前 30 个明确文件名');break}
+  }
+  add(3,'仅检查输入的草稿','未读取邮箱、核实身份或发送邮件');
+}
 function crossCheck(files,o){
   const out=[];
-  const add=(level,title,detail)=>out.push({level,title,detail,file:'交付清单'});
+  const add=(level,title,detail,f)=>out.push({
+    level,title,detail,file:f?.name||'交付清单',indices:f?[files.indexOf(f)]:[]
+  });
+  const allowed=formatList(o.formats);
+  const keyword=o.keyword?.trim();
+  const requirements=ruleList(o.required);
+  if(o.mode===1&&!allowed.length&&!keyword&&!o.limit&&!requirements.length)
+    add(3,'未指定提交要求','仅执行文件检查。返回材料填写文件名、格式、大小或必需材料后再检查。');
+  const distinct=new Map();
   for(const f of files){
-    // XLSX supports timestamp comparison only.
+    const key=f.name.normalize().toLowerCase();
+    if(distinct.has(key))add(1,'存在重名文件','材料 '+(distinct.get(key)+1)+' 与 '+(files.indexOf(f)+1)+' 名称相同，请核对版本，避免覆盖。',f);
+    else distinct.set(key,files.indexOf(f));
     if(kind(f)==='xlsx'){
       const candidates=files.filter(g=>kind(g)==='pdf'&&stem(g)===stem(f));
       if(candidates.length===1&&f.lastModified>candidates[0].lastModified)
-        add(1,'源稿晚于 PDF 保存',f.name+' · 请核对导出版本');
+        add(1,'源稿晚于 PDF 保存','请核对导出版本',f);
     }
-    if(o.limit&&f.size>o.limit*MB)add(0,'超出大小限制',f.name+' · '+(f.size/MB).toFixed(2)+' MB');
-    if(o.keyword&&!f.name.includes(o.keyword))add(0,'文件名缺少「'+o.keyword+'」',f.name);
+    if(o.limit){
+      const ok=f.size<=o.limit*MB;
+      add(ok?2:0,ok?'符合大小限制':'超出大小限制',f.size.toLocaleString('zh-CN')+' 字节 · 上限 '+o.limit+' MiB',f);
+    }
+    if(keyword){
+      const ok=f.name.normalize().includes(keyword.normalize());
+      add(ok?2:0,(ok?'文件名包含':'文件名缺少')+'「'+keyword+'」',f.name,f);
+    }
+    if(allowed.length){
+      const suffix=f.name.includes('.')?kind(f):'';
+      const ok=allowed.includes(suffix);
+      add(ok?2:0,ok?'扩展名符合要求':'扩展名不符合要求','实际 '+(suffix||'无扩展名')+' · 允许 '+allowed.join('、')+'。仅核对扩展名。',f);
+    }
   }
-  for(const req of (o.required||'').split(/[,，、\n]/).map(x=>x.trim()).filter(Boolean)){
-    const ok=files.some(f=>f.name.toLowerCase().includes(req.toLowerCase()));
-    add(ok?2:0,ok?'已找到要求的材料':'未找到要求的材料',req+' · 按文件名包含匹配');
+  for(const req of requirements){
+    const matches=files.filter(f=>f.name.normalize().toLowerCase().includes(req.normalize().toLowerCase()));
+    if(!matches.length)add(0,'未找到要求的材料','「'+req+'」· 按文件名包含匹配');
+    else {
+      add(matches.length>1?1:2,matches.length>1?'同一要求匹配多份材料':'已找到要求的材料','「'+req+'」· '+matches.map(f=>f.name).join('、'));
+      out[out.length-1].indices=matches.map(f=>files.indexOf(f));
+    }
   }
-  if(o.mode===3){
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(o.to))add(1,'请检查收件人','请输入单个完整邮箱地址');
-    if(/附件|随信|附上|attach/i.test(o.body)&&!files.length)add(0,'正文提到附件，列表为空','请确认实际邮件中的附件');
-    if(/Original Message|转发邮件|From:|发件人：/i.test(o.body))add(1,'疑似历史引用','请确认旧邮件是否适合转发');
-    add(3,'仅检查输入的草稿','未读取邮箱、核实身份或发送邮件');
-  }
+  if(o.mode===3)mailChecks(files,o,add);
   if(o.mode===8){
     if(/离家|出发|门牌|住址|\b1[3-9]\d{9}\b|\S+@\S+\.\w+/.test(o.body))add(1,'可能透露行程或联系方式','请对照图片确认可见范围');
     add(3,'发布前人工确认','仅匹配少量文字模式，不识别图文组合');
@@ -300,13 +357,14 @@ async function pdfText(f,add,opts){
     });
   }catch(e){add(3,'PDF 文字未完整检查',e.message.slice(0,140))}
 }
-function compareText(texts, pairs=versionPairs([...texts.keys()])){
+function compareText(texts, pairs=versionPairs([...texts.keys()]), batch=[...texts.keys()]){
   const rows=[];
   const clean=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\u00ad\u200b]/gu,'');
   for(const {src,pdf:dest,skipped,reason} of pairs){
     if(skipped)continue;
     const file=dest?src.name+' ↔ '+dest.name:src.name;
-    const add=(level,title,detail)=>rows.push({level,title,detail,file});
+    const indices=[src,dest].filter(Boolean).map(f=>batch.indexOf(f));
+    const add=(level,title,detail)=>rows.push({level,title,detail,file,indices});
     if(!dest){
       add(3,'未选择导出件',reason+'，返回材料可手动指定 PDF 或跳过');
       continue;
