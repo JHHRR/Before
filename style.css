@@ -52,3 +52,17 @@ kbd{font:12px -apple-system,BlinkMacSystemFont,sans-serif;color:var(--muted)}
 .workNotice .grow,.draftNote .grow{overflow-wrap:anywhere}
 @media(max-width:480px){.workNotice{flex-wrap:wrap;gap:8px}.workNotice .grow{min-width:125px}}
 #reportFormat{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink)}
+.pdfControls{position:sticky;top:0;background:var(--bg);padding:8px 0;text-align:center;z-index:2}
+.pdfControls .flex{flex-wrap:wrap;gap:7px}
+.pdfControls small{display:block;margin-top:9px}
+#goPage{width:85px;padding:8px;text-align:center}
+#sheet[hidden]{display:none}
+.pageJump{flex-shrink:0}
+@media(max-width:540px){
+  dialog:has(#sheet){padding:14px}
+  .pdfControls .btn{padding:7px;font-size:13px}
+  #goPage{width:64px}
+  #results .row:has(.pageJump){flex-wrap:wrap}
+  #results .row:has(.pageJump) .grow{min-width:55%}
+  #results .pageJump{margin-left:auto}
+}

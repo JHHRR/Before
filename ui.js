@@ -73,7 +73,7 @@ const scopes=[
  '核对收件人格式、附件数量、引用历史和附件列表。可用《报告.pdf》标明正文中的文件名。',
  '查看图片与 JPEG 定位字段。在预览中拖动画框，导出遮挡后的 PNG。',
  '选择 ZIP，查找常见私密配置、缓存、日志和 README 中的本地路径。',
- '读取 PDF 尺寸、页数与方向，按装订方式和单面价格估算费用。',
+ '查看 PDF 版式，按页码、单双面和份数估算纸张与费用。',
  '测试本机音视频设备，确认共享范围。退出此页即停止采集。',
  '核对文案中的联系方式、行程提示和图片隐私。不会连接社交平台。'
 ];
@@ -160,7 +160,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+(hasWork()?'选择新一批':'选择文件'),'pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     resumeCard()+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.5.0　·　One last check.</div>';
+    '<div class="note">Before 1.6.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -170,7 +170,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.5.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.6.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){
   suspended=null;beginBatch(0);quick=false;records=[];reportData=null;
@@ -317,7 +317,9 @@ function prep(){
   if(n!==6)html+=pairControls();
   if(n===1||n===3)html+=head(n===1?'提交要求':'附件清单',n===1?B('导入模板',"$('#templatePicker').click()",'link')+B('保存模板','exportTemplate()','link'):'')+'<div class="box pad stack">'+field('required','必需材料','如 成绩单, 课程说明 · 按文件名匹配，逗号分隔')+(n===1?field('keyword','每份文件名必须包含','如学号')+field('formats','允许的扩展名','例如 PDF, DOCX · 留空不限')+field('limit','单份大小上限（MiB）','不限','number'):'')+'</div>';
   if(n===2)html+=head('汇报时长')+field('minutes','分钟','如 10','number');
-  if(n===6)html+=head('打印设置')+'<div class="box pad stack"><label><input type="checkbox" '+(opts.duplex?'checked':'')+' onchange="opts.duplex=this.checked"> 双面打印</label>'+field('copies','份数','默认 1','number')+field('price','每面价格（元）','默认 0.20','number')+'</div>';
+  if(n===6)html+=head('打印设置')+'<div class="box pad stack"><label><input type="checkbox" '+(opts.duplex?'checked':'')+' onchange="opts.duplex=this.checked"> 双面打印</label>'+field('copies','份数','默认 1','number')+field('price','每面价格（元）','默认 0.20','number')+
+    field('range','打印页码','例如 1-3, 5 · 留空打印全部')+
+    '<small>每个文件使用同一页码范围，逐份单独起印。仅影响估算和预览中的纸张位置，检查仍覆盖原文档。</small></div>';
   if(n===3||n===8)html+=head('文案')+(n===3?field('to','收件人','name@example.com'):'')+'<textarea placeholder="粘贴正文" oninput="opts.body=this.value">'+esc(opts.body||'')+'</textarea>';
   return html+'<div class="actions">'+B('清空材料',"choices.clear();files=[];go('prep')")+P('开始检查'+I('ArrowRight'),'run()')+'</div>';
 }
@@ -325,7 +327,16 @@ async function run(fast=false){
   if(page==='snapshot')return;
   if(!files.length&&(![3,8].includes(n)||!opts.body?.trim()))return notify('请先添加材料或输入正文。');
   const o={...opts,mode:n,body:opts.body||'',to:opts.to||'',print:n===6,copies:Number(opts.copies||1),price:Number(opts.price||0.2)};
-  if(o.print&&(!Number.isInteger(o.copies)||o.copies<1||o.price<0||files.some(f=>kind(f)!=='pdf')))return notify('请使用 PDF，填写正整数份数和非负价格。');
+  if(o.print){
+    if(files.some(f=>kind(f)!=='pdf'))return notify('打印检查仅支持 PDF。');
+    if(document.querySelector('article input[type=number]:invalid'))return notify('请核对份数与价格，填写有效的非负数字。');
+    if(!Number.isSafeInteger(o.copies)||o.copies<1)return notify('请填写可精确表示的正整数份数。');
+    if(!Number.isSafeInteger(Math.round(o.price*100))||o.price<0||Number(o.price.toFixed(2))!==o.price)
+      return notify('每面价格应为可精确计费的非负金额，最多保留两位小数。');
+    try{o.ranges=parsePrintRange(o.range)}
+    catch(e){return notify(e.message)}
+    o.estimates=[];
+  }
   if(n===1){
     try{Object.assign(o,validateSubmission(opts,true))}
     catch(e){return notify(e.message)}
@@ -365,6 +376,7 @@ async function run(fast=false){
       rows.push(...found);
       $('#scanBar').value=i+1;
     }
+    if(o.print&&batch.length>1)rows.push(printSummary(o,batch.length));
     if(pairs.length){
       $('#progress').textContent='正在对照版本';
       $('#scanName').textContent='';
@@ -443,7 +455,8 @@ const pageSize=60;
 function resultPage(rows,start=0){
   const items=rows.slice(start,start+pageSize).map(r=>
     '<div class="row">'+tag(r.level,labels[r.level])+
-    '<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(reportSource(r))+'</small></span></div>'
+    '<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(reportSource(r))+'</small></span>'+
+    (page==='report'&&Number.isInteger(r.pageNumber)?B('查看第 '+r.pageNumber+' 页','pdfView('+r.indices[0]+','+r.pageNumber+')','link pageJump'):'')+'</div>'
   ).join('');
   if(!items)return '<div class="pad">没有匹配的检查项。请调整筛选条件。</div>';
   const next=start+pageSize;
@@ -487,7 +500,7 @@ function exportOptions(){
 function downloadReport(filtered,countsOnly){
   const r=reportData;
   const rows=filtered?selectedRows():r.rows;
-  const model=reportModel(r,rows,countsOnly,'Before v1.5.0');
+  const model=reportModel(r,rows,countsOnly,'Before v1.6.0');
   const html=$('#reportFormat').value==='html';
   const content=html?printableReport(model):textReport(model);
   const type=html?'text/html':'text/plain';
@@ -562,33 +575,66 @@ document.addEventListener('dragleave',()=>$('.hero')?.classList.remove('drag'));
 document.addEventListener('drop',e=>{e.preventDefault();$('.hero')?.classList.remove('drag');if(!dlg.open)receive([...e.dataTransfer.files])});
 go('home');
 
-async function pdfView(i){
-  const file=files[i];
-  modal('页面预览','<div class="flex center"><button id="prev" class="btn">上一页</button><span id="pageLabel">正在加载</span><button id="next" class="btn">下一页</button></div><p class="note">按文档页序显示，字体、颜色与实际打印可能有差异。</p><canvas id="sheet"></canvas>');
+async function pdfView(i,initial=1){
+  const file=files[i],printing=n===6,ranges=printing?parsePrintRange(opts.range):[];
+  const duplex=opts.duplex;
+  modal('页面预览',
+    '<div class="pdfControls"><div class="flex center">'+
+    '<button id="prev" class="btn" disabled>上一页</button>'+
+    '<input aria-label="跳至页码" id="goPage" type="number" min="1" step="1" disabled>'+
+    '<button id="jumpPage" class="btn" disabled>跳转</button>'+
+    '<button id="next" class="btn" disabled>下一页</button></div>'+
+    '<small id="pageLabel" role="status">正在加载</small></div>'+
+    '<canvas id="sheet" aria-label="PDF 页面"></canvas>'+
+    '<p class="note">按文档页序显示，不渲染批注。字体、颜色与实际打印可能有差异。</p>');
   const canvas=$('#sheet'),info=$('#pageLabel'),prev=$('#prev'),next=$('#next');
+  const input=$('#goPage'),jump=$('#jumpPage');
   try{
     await withPDF(file,async doc=>{
       if(!canvas.isConnected||!dlg.open)return;
-      let pageNo=1,closed=false,task;
+      let pageNo=initial,closed=false,task;
+      input.max=doc.numPages;
       const finished=new Promise(resolve=>dlg.addEventListener('close',()=>{
         closed=true;task?.cancel();canvas.width=0;resolve();
       },{once:true}));
-      async function draw(n){
-        prev.disabled=next.disabled=true;
-        pageNo=n;
+      async function draw(number){
+        if(closed)return;
+        if(!Number.isInteger(number)||number<1||number>doc.numPages){
+          info.textContent='请输入 1 到 '+doc.numPages+' 之间的整数页码';
+          input.focus();return;
+        }
+        prev.disabled=next.disabled=jump.disabled=input.disabled=true;
+        input.value=number;
+        pageNo=number;
+        canvas.hidden=true;
+        info.textContent='正在加载第 '+number+' 页';
+        let page;
         try{
-          const page=await doc.getPage(n);if(closed)return;
+          page=await doc.getPage(number);if(closed)return;
           const view=page.getViewport({scale:1});
           const viewport=page.getViewport({scale:Math.min(1480/view.width,2000/view.height)});
           canvas.width=viewport.width;canvas.height=viewport.height;
           task=page.render({canvas,viewport,annotationMode:pdfjsLib.AnnotationMode.DISABLE});
-          await task.promise;page.cleanup();
-          info.textContent=n+' / '+doc.numPages+(opts.duplex?' · 第 '+Math.ceil(n/2)+' 张'+(n%2?'正面':'反面'):'');
-        }catch(e){if(!closed)info.textContent='本页预览失败'}
-        finally{prev.disabled=n===1;next.disabled=n===doc.numPages}
+          await task.promise;
+          if(closed)return;
+          canvas.hidden=false;
+          const [x,y,right,top]=page.view;
+          const dimensions=[right-x,top-y].map(v=>Math.round(v*page.userUnit*25.4/72));
+          if(page.rotate%180)dimensions.reverse();
+          const position=printing?' · '+printPosition(number,doc.numPages,ranges,duplex):'';
+          info.textContent=number+' / '+doc.numPages+position+' · '+paperLabel(...dimensions);
+          dlg.scrollTop=0;
+        }catch(e){if(!closed)info.textContent='第 '+number+' 页预览失败'}
+        finally{
+          page?.cleanup();
+          prev.disabled=number===1;next.disabled=number===doc.numPages;
+          input.disabled=jump.disabled=false;
+        }
       }
       prev.onclick=()=>draw(pageNo-1);next.onclick=()=>draw(pageNo+1);
-      await draw(1);await finished;
+      jump.onclick=()=>draw(input.valueAsNumber);
+      input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump.click()}};
+      await draw(initial);await finished;
     });
   }catch(e){info.textContent='无法预览此 PDF'}
 }

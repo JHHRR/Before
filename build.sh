@@ -1,12 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-version=1.5.0
+version=1.6.0
 mkdir -p dist work
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/before-build-XXXXXX")
 web="$tmp/Before-Web"
 mkdir -p "$web/assets"
-cp index.html images.js engine.js navigation.js reports.js ui.js style.css "$web/"
+cp index.html images.js printing.js engine.js navigation.js reports.js ui.js style.css "$web/"
 cp assets/{Before.svg,folder.svg,icons.js,Lucide-LICENSE} "$web/assets/"
 cp -R vendor "$web/"
 cp README.md LICENSE "$web/"

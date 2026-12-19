@@ -179,27 +179,19 @@ async function inspectPDF(f,add,opts){
   const dimensions=[];
   for(const [i,p] of pages.entries()){
     if(i%64===0)await checkpoint(opts,'读取页面尺寸 · '+(i+1)+' / '+pages.length);
-    let {width:w,height:h}=p.getCropBox();
-    if(p.getRotation().angle%180)[w,h]=[h,w];
-    dimensions.push([w,h].map(x=>Math.round(x*25.4/72)));
+    dimensions.push(physicalPage(p));
   }
-  add(2,'共 '+pages.length+' 页','首页 '+dimensions[0].join(' × ')+' mm');
-  const other=[];
+  add(2,'共 '+pages.length+' 页','首页 '+paperLabel(...dimensions[0]));
+  if(opts.print)estimatePrint(pages.length,add,opts);
+  describeLayouts(dimensions,add);
   for(const [i,p] of pages.entries()){
     if(i%64===0)await checkpoint(opts,'核对注释 · '+(i+1)+' / '+pages.length);
-    const [w,h]=dimensions[i];
-    if(dimensions[0].join()!=[w,h].join())other.push(i+1);
     const a=p.node.Annots();
     if(a)for(let j=0;j<a.size();j++){
       const subtype=a.lookup(j)?.get?.(PDFLib.PDFName.of('Subtype'))?.toString();
-      if(subtype!='/Link')add(1,'含注释或交互对象','第 '+(i+1)+' 页 · '+(subtype||'类型未知'));
+      if(subtype!='/Link')add(1,'含注释或交互对象','第 '+(i+1)+' 页 · '+(subtype||'类型未知'),i+1);
     }
-    if(!p.node.Contents())add(1,'页面无内容流','第 '+(i+1)+' 页 · 请检查是否需要保留空页');
-  }
-  if(other.length)add(1,'页面尺寸或方向变化','页码 '+other.join('、'));
-  if(opts.print){
-    const {duplex,copies,price}=opts;
-    add(2,'预计 '+Math.ceil(pages.length/(duplex?2:1))*copies+' 张纸','按每面 '+price+' 元，'+copies+' 份共 ¥'+(copies*pages.length*price).toFixed(2)+'，含文件内空白页');
+    if(!p.node.Contents())add(1,'页面无内容流','第 '+(i+1)+' 页 · 请检查是否需要保留空页',i+1);
   }
   await checkpoint(opts,'提取 PDF 文字');
   await pdfText(f,add,opts);
@@ -241,10 +233,10 @@ async function stripOffice(f){
 async function inspect(f,opts={}){
   const rows=[];
   let hidden=0;
-  const add=(level,title,detail)=>{
+  const add=(level,title,detail,pageNumber)=>{
     if(rows.length>=150&&(level!==3||rows.length>=160)&&title!=='无法完整检查'){hidden++;return}
     const short=String(detail);
-    rows.push({level,title,detail:short.length>1024?short.slice(0,1024)+'…':short,file:f.name});
+    rows.push({level,title,pageNumber,detail:short.length>1024?short.slice(0,1024)+'…':short,file:f.name});
   };
   try{
     if(f.size>48*MB||!f.size)throw Error('文件为空或超过 48 MB');
