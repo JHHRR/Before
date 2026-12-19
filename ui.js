@@ -79,7 +79,7 @@ const scopes=[
 ];
 let n=0,page='home',files=[],records=[],keep=true,reportData=null,token=0,quick=false;
 const choices=new Map();
-let opts={},stream=null,ctx=null,frame=null;
+let opts={};
 const labels=['问题','复核','通过','未检查'];
 const size=f=>f.size>=MB?(f.size/MB).toFixed(2)+' MB':Math.ceil(f.size/1024)+' KB';
 const format=(f)=>tile(data[recommend(f)][1],data[recommend(f)][2]);
@@ -549,41 +549,6 @@ async function clean(i){
     out.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
   }catch(e){out.textContent=e.message}
 }
-function meet(){
-  return '<div class="box pad stack"><div class="flex actions">'+B('测试扬声器','tone()')+B('测试麦克风','device(false)')+B('测试摄像头','device(true)')+B('停止','stopMedia()')+'</div><p id="deviceState" role="status">请选择设备，授权后只在本机预览。</p><video id="camera" muted autoplay playsinline hidden></video><meter id="level" min="0" max="1" hidden></meter></div>'+head('共享前确认')+
-    ['会议软件已选择同一组设备','私人窗口已关闭，通知已静音','只共享需要展示的窗口','已在会议软件内确认预览'].map(t=>'<label class="row"><input type="checkbox">'+t+'</label>').join('');
-}
-function stopMedia(){token++;
-  cancelAnimationFrame(frame);
-  stream?.getTracks().forEach(t=>t.stop());stream=null;
-  if(ctx)ctx.close().catch(()=>{});ctx=null;
-  if($('#camera')){$('#camera').srcObject=null;$('#camera').hidden=true;$('#level').hidden=true;$('#deviceState').textContent='测试已停止'}
-}
-function tone(){
-  stopMedia();ctx=new AudioContext();
-  const osc=ctx.createOscillator(),gain=ctx.createGain();gain.gain.value=0.05;
-  osc.connect(gain).connect(ctx.destination);osc.start();osc.stop(ctx.currentTime+0.6);
-  $('#deviceState').textContent='请确认是否听到测试音。';
-}
-async function device(video){
-  stopMedia();const id=++token;
-  try{
-    if(!navigator.mediaDevices?.getUserMedia)throw Error('当前环境不提供设备接口，请改用浏览器。');
-    const s=await navigator.mediaDevices.getUserMedia({video,audio:!video});
-    if(id!==token||!$('#deviceState')){s.getTracks().forEach(t=>t.stop());return}
-    stream=s;$('#deviceState').textContent=s.getTracks()[0].label||'测试中';
-    if(video){
-      $('#camera').hidden=false;$('#camera').srcObject=s;await $('#camera').play();
-    }else{
-      ctx=new AudioContext();await ctx.resume();if(id!==token||!ctx)return;
-      const analyser=ctx.createAnalyser();ctx.createMediaStreamSource(s).connect(analyser);
-      const arr=new Uint8Array(analyser.fftSize);$('#level').hidden=false;
-      const tick=()=>{analyser.getByteTimeDomainData(arr);$('#level').value=Math.min(1,Math.max(...arr.map(v=>Math.abs(v-128)))/70);frame=requestAnimationFrame(tick)};tick();
-    }
-  }catch(e){if(id===token&&$('#deviceState')){stopMedia();$('#deviceState').textContent='设备不可用或未获授权。'+e.message}}
-}
-window.addEventListener('pagehide',stopMedia);
-
 document.addEventListener('dragover',e=>{e.preventDefault();$('.hero')?.classList.add('drag')});
 document.addEventListener('dragleave',()=>$('.hero')?.classList.remove('drag'));
 document.addEventListener('drop',e=>{e.preventDefault();$('.hero')?.classList.remove('drag');if(!dlg.open)receive([...e.dataTransfer.files])});

@@ -6,7 +6,7 @@ mkdir -p dist work
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/before-build-XXXXXX")
 web="$tmp/Before-Web"
 mkdir -p "$web/assets"
-cp index.html images.js printing.js word.js workbook.js engine.js navigation.js reports.js rehearsal.js submission.js ui.js style.css "$web/"
+cp index.html images.js printing.js word.js workbook.js engine.js navigation.js reports.js rehearsal.js submission.js meeting.js ui.js style.css "$web/"
 cp assets/{Before.svg,folder.svg,icons.js,Lucide-LICENSE} "$web/assets/"
 cp -R vendor "$web/"
 cp README.md LICENSE "$web/"

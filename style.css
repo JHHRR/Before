@@ -94,3 +94,9 @@ dialog:has(#bundle){width:min(625px,94vw)}
 .bundleOptions label:last-child{padding:8px 0}
 .bundleError{color:var(--level-0)}
 #bundle .actions{margin-top:15px}
+#meeting .actions{justify-content:flex-start}
+#meeting .tint small{display:block;margin-top:5px}
+#inputDevice{min-width:0;width:100%;text-overflow:ellipsis;background:var(--soft);color:var(--ink);padding:10px;border:1px solid var(--line);border-radius:10px}
+#camera{max-height:42vh;background:#101923;border-radius:12px}
+#level{height:22px}
+#meetChecks label{cursor:pointer}
