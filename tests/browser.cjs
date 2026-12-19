@@ -32,6 +32,7 @@ async function fixture(name,parts){
  await page.screenshot({path:'work/home.png'});
  await require('./navigation.cjs')({page,click,expect});
  await require('./workflow.cjs')({page,click,expect,upload,check});
+ await require("./reports.cjs")({page,click,upload,check});
  // No history or stale report may be produced when cancelled mid-read.
  await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
  await page.evaluate(()=>{

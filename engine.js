@@ -316,8 +316,9 @@ function mailChecks(files,o,add){
     const filename=match[1];
     if(/[《「“"【》」”】]/.test(filename)||mentions.has(filename))continue;
     mentions.add(filename);
-    const found=files.find(f=>f.name.normalize().toLowerCase()===filename.normalize().toLowerCase());
-    if(found)add(2,'正文文件名与附件一致',filename,found);
+    const found=files.filter(f=>f.name.normalize().toLowerCase()===filename.normalize().toLowerCase());
+    if(found.length>1)add(1,'正文文件名对应多个附件',filename+' · 请核对需要发送的版本',found);
+    else if(found.length)add(2,'正文文件名与附件一致',filename,found);
     else add(1,'正文文件名未在附件中找到',filename+' · 请检查是否改名、遗漏或仅作引用');
     if(mentions.size>=30){add(3,'正文引用过多','仅核对前 30 个明确文件名');break}
   }
@@ -325,23 +326,30 @@ function mailChecks(files,o,add){
 }
 function crossCheck(files,o){
   const out=[];
-  const add=(level,title,detail,f)=>out.push({
-    level,title,detail,file:f?.name||'交付清单',indices:f?[files.indexOf(f)]:[]
-  });
+  const add=(level,title,detail,related=[])=>{
+    const items=Array.isArray(related)?related:[related];
+    const file=[...new Set(items.map(f=>f.name))].join('、')||'交付清单';
+    out.push({level,title,detail,file,indices:items.map(f=>files.indexOf(f))});
+  };
   const allowed=formatList(o.formats);
   const keyword=o.keyword?.trim();
   const requirements=ruleList(o.required);
   if(o.mode===1&&!allowed.length&&!keyword&&!o.limit&&!requirements.length)
     add(3,'未指定提交要求','仅执行文件检查。返回材料填写文件名、格式、大小或必需材料后再检查。');
-  const distinct=new Map();
+  const groups=new Map();
   for(const f of files){
     const key=f.name.normalize().toLowerCase();
-    if(distinct.has(key))add(1,'存在重名文件','材料 '+(distinct.get(key)+1)+' 与 '+(files.indexOf(f)+1)+' 名称相同，请核对版本，避免覆盖。',f);
-    else distinct.set(key,files.indexOf(f));
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(f);
+  }
+  for(const group of groups.values()){
+    if(group.length>1)add(1,'存在重名文件',group.length+' 份材料名称相同，请核对版本，避免覆盖。',group);
+  }
+  for(const f of files){
     if(kind(f)==='xlsx'){
       const candidates=files.filter(g=>kind(g)==='pdf'&&stem(g)===stem(f));
       if(candidates.length===1&&f.lastModified>candidates[0].lastModified)
-        add(1,'源稿晚于 PDF 保存','请核对导出版本',f);
+        add(1,'源稿晚于 PDF 保存','请核对导出版本',[f,candidates[0]]);
     }
     if(o.limit){
       const ok=f.size<=o.limit*MB;
@@ -361,8 +369,7 @@ function crossCheck(files,o){
     const matches=files.filter(f=>f.name.normalize().toLowerCase().includes(req.normalize().toLowerCase()));
     if(!matches.length)add(0,'未找到要求的材料','「'+req+'」· 按文件名包含匹配');
     else {
-      add(matches.length>1?1:2,matches.length>1?'同一要求匹配多份材料':'已找到要求的材料','「'+req+'」· '+matches.map(f=>f.name).join('、'));
-      out[out.length-1].indices=matches.map(f=>files.indexOf(f));
+      add(matches.length>1?1:2,matches.length>1?'同一要求匹配多份材料':'已找到要求的材料','「'+req+'」· 按文件名包含匹配',matches);
     }
   }
   if(o.mode===3)mailChecks(files,o,add);

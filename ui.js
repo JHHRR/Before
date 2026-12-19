@@ -443,7 +443,7 @@ const pageSize=60;
 function resultPage(rows,start=0){
   const items=rows.slice(start,start+pageSize).map(r=>
     '<div class="row">'+tag(r.level,labels[r.level])+
-    '<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(r.file)+'</small></span></div>'
+    '<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(reportSource(r))+'</small></span></div>'
   ).join('');
   if(!items)return '<div class="pad">没有匹配的检查项。请调整筛选条件。</div>';
   const next=start+pageSize;
@@ -478,18 +478,21 @@ function exportOptions(){
   const rows=selectedRows();
   const all=reportData.rows;
   modal('导出报告','<p>导出包含尚未展开的匹配项。详细报告含文件名、路径、批注或原文片段。仅需分享数量时，请使用匿名统计。</p>'+
-    '<div class="stack"><div>'+B('仅导出匿名统计 · 当前 '+rows.length+' 项','downloadReport(true,true)')+'</div>'+
+    '<div class="stack"><label>文件格式<select id="reportFormat"><option value="txt">纯文本 · TXT</option>'+
+    '<option value="html">可打印网页 · HTML</option></select></label>'+
+    '<small>网页可离线打开，用浏览器打印或另存为 PDF。</small><div>'+B('仅导出匿名统计 · 当前 '+rows.length+' 项','downloadReport(true,true)')+'</div>'+
     (rows.length&&rows.length<all.length?'<div>'+B('导出筛选结果 · '+rows.length+' 项','downloadReport(true,false)')+'</div>':'')+
     '<div>'+P('导出全部详情 · '+all.length+' 项','downloadReport(false,false)')+'</div></div>');
 }
 function downloadReport(filtered,countsOnly){
   const r=reportData;
   const rows=filtered?selectedRows():r.rows;
-  const scope=rows.length===r.rows.length?'全部检查项':'部分检查项 · 已筛选';
-  const counts=labels.map((label,i)=>label+' '+rows.filter(x=>x.level===i).length+' 项').join('　');
-  const body=countsOnly?'':rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n');
-  const text=['Before v1.5.0 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
-  save(new Blob([text],{type:'text/plain;charset=utf-8'}),countsOnly?'Before-summary.txt':'Before-report.txt');
+  const model=reportModel(r,rows,countsOnly,'Before v1.5.0');
+  const html=$('#reportFormat').value==='html';
+  const content=html?printableReport(model):textReport(model);
+  const type=html?'text/html':'text/plain';
+  const base=countsOnly?'Before-summary':'Before-report';
+  save(new Blob([content],{type:type+';charset=utf-8'}),base+(html?'.html':'.txt'));
   dlg.close();
 }
 function save(blob,name){

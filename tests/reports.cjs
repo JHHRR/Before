@@ -1,0 +1,57 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const {pathToFileURL}=require('node:url');
+const {PDFDocument}=require('../vendor/pdf-lib.min.js');
+
+module.exports=async function testReports({page,click,upload,check}){
+  async function download(label,html=true){
+    await click('导出报告');
+    if(html)await page.getByLabel('文件格式').selectOption('html');
+    const event=page.waitForEvent('download');
+    await page.getByRole('button',{name:new RegExp(label)}).click();
+    const result=await event;
+    const name='Before-'+(label.includes('匿名')?'summary':'report')+(html?'.html':'.txt');
+    assert.equal(result.suggestedFilename(),name);
+    return fs.readFileSync(await result.path(),'utf8');
+  }
+  const file=name=>({name,mimeType:'text/plain',buffer:Buffer.from('TODO')});
+  const name='sample<img onerror=alert(1)>&.txt';
+  await upload([file(name),file(name),file('private.txt')]);
+  await check();
+  await click('检查记录');await page.locator('article .row').first().click();
+  await page.getByLabel('按材料筛选').selectOption('1');
+  const report=await download('导出筛选结果');
+  assert.doesNotMatch(report,/private\.txt|<img|<script/i);
+  assert.match(report,/材料 2 · sample&lt;img/);
+  const plain=await download('导出筛选结果',false);
+  assert.match(plain,/材料 2 · sample/);
+  assert.doesNotMatch(plain,/private\.txt/);
+  const summary=await download('仅导出匿名统计');
+  assert.doesNotMatch(summary,/sample|private|TODO|发送文件|<time>|<li>/);
+  await page.getByLabel('按材料筛选').selectOption('0');
+  assert.equal(await download('仅导出匿名统计'),summary);
+  const all=await download('导出全部详情');
+  assert.match(all,/材料 3 · private/);
+  const viewer=await page.context().browser().newPage();
+  const remote=[];
+  viewer.on('request',r=>{if(!r.url().startsWith('file:'))remote.push(r.url())});
+  fs.writeFileSync('work/print-report.html',report);
+  await viewer.goto(pathToFileURL('work/print-report.html').href);
+  await viewer.setViewportSize({width:320,height:700});
+  assert.equal(await viewer.evaluate(()=>document.documentElement.scrollWidth),320);
+  assert.equal(await viewer.locator('script,img,iframe,object,a,link').count(),0);
+  assert.match(await viewer.locator('body').innerText(),/材料 2 · sample<img/);
+  const pdf=await PDFDocument.load(await viewer.pdf({format:'A4'}));
+  assert(pdf.getPageCount()>0);
+  assert.deepEqual(remote,[]);
+  await viewer.close();
+  await click('发送邮件');
+  await page.locator('textarea').fill('《private.txt》');
+  await upload(file('PRIVATE.txt'));
+  await check();
+  await page.getByLabel('按材料筛选').selectOption('3');
+  await page.getByText('正文文件名对应多个附件').waitFor();
+  assert.match(await page.locator('#results').innerText(),/材料 3、4/);
+  assert.doesNotMatch(await page.locator('#results').innerText(),/正文文件名与附件一致/);
+  await click('设置');await click('清空会话');
+};
