@@ -24,6 +24,8 @@ if '--verify' in argv:
     assert not word.core_properties.author
     assert word.paragraphs[0].text == 'Before comparison example'
     assert next(iter(word.comments)).text == 'Check the example'
+    assert word.sections[0].header.paragraphs[0].text == 'TODO header'
+    assert word.paragraphs[1].runs[0].font.hidden
     slides = Presentation(root / 'clean.pptx')
     assert not slides.core_properties.author
     assert 'Speaker only' in slides.slides[1].notes_slide.notes_text_frame.text
@@ -36,6 +38,9 @@ else:
     word.core_properties.author = 'Example Author'
     paragraph = word.add_paragraph('Before comparison example')
     word.add_comment(paragraph.runs, 'Check the example', author='Reviewer')
+    word.sections[0].header.paragraphs[0].text = 'TODO header'
+    word.sections[0].footer.paragraphs[0].text = 'Error! Reference source not found.'
+    word.add_paragraph().add_run('Example hidden content').font.hidden = True
     word.save(root / 'example.docx')
 
     slides = Presentation()

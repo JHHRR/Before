@@ -35,6 +35,7 @@ async function fixture(name,parts){
  await require("./reports.cjs")({page,click,upload,check});
  await require("./printing.cjs")({page,click,expect,upload,check});
  await require("./rehearsal.cjs")({page,click,expect,upload,check,fixture});
+ await require("./word.cjs")({page,click,expect,upload,check,fixture});
  // No history or stale report may be produced when cancelled mid-read.
  await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
  await page.evaluate(()=>{
@@ -69,7 +70,7 @@ async function fixture(name,parts){
  await click('设置');await click('清空会话');
  if(process.env.OFFICE_FIXTURES){
    const cases={
-     docx:['Check the example','保留批注'],
+     docx:['Check the example','保留批注','TODO header','疑似失效的交叉引用','含隐藏文字标记'],
      pptx:['Speaker only','隐藏幻灯片'],
      xlsx:['数据!B7','数据!C8','隐藏工作表','工作表有隐藏行','工作表有隐藏列','工作簿含批注','公式未重算']
    };

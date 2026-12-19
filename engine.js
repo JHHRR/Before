@@ -53,19 +53,19 @@ function textInspector(f,add,opts){
   const paragraphs=[];
   let hits=0,readable=false;
   return {
-    line(at,text){
+    line(at,text,compare=true){
       if(!text.trim())return;
       readable=true;
       const i=text.search(issueWords);
       if(i>=0&&++hits<=10)
         add(1,'疑似占位文字',at+' · '+text.slice(Math.max(i-22,0),i+45));
-      if(paired&&paragraphs.length<=3000&&normalizeText(text).length>=10)
+      if(compare&&paired&&paragraphs.length<=3000&&normalizeText(text).length>=10)
         paragraphs.push([at,text]);
     },
     finish(){
       if(hits>10)add(1,'还有 '+(hits-10)+' 处疑似占位文字','修改后请重新检查');
       if(!readable)add(3,'无可读取文字','未进行 OCR');
-      else if(!hits)add(2,'占位词检查','可读取文本中未匹配内置占位词');
+      else if(!hits&&!this.incomplete)add(2,'占位词检查','可读取文本中未匹配内置占位词');
       if(paired)opts.texts.set(f,paragraphs);
     }
   };
@@ -101,24 +101,7 @@ async function inspectOffice(f,add,opts){
   const paths=Object.keys(z.files);
   const check=textInspector(f,add,opts);
   if(type==='docx'){
-    const doc=await xml(z,'word/document.xml',true);
-    const comments=await xml(z,'word/comments.xml');
-    const notes=new Map((comments?elements(comments,'comment'):[]).map(c=>[c.getAttribute('w:id'),value(c,'t')]));
-    const paras=elements(doc,'p');
-    let edits=0,refs=0;
-    for(const [i,p] of paras.entries()){
-      if(i%128===0)await checkpoint(opts,'检查正文 · '+(i+1)+' / '+paras.length+' 段');
-      const at='正文段落 '+(i+1);
-      check.line(at,value(p,'t'));
-      for(const ref of elements(p,'commentReference')){
-        if(refs++<10)add(1,'保留批注',at+' · '+(notes.get(ref.getAttribute('w:id'))||'请在审阅面板确认').slice(0,120));
-      }
-      if(['ins','del','moveFrom','moveTo'].some(k=>elements(p,k).length)){
-        if(edits++<8)add(1,'存在修订标记',at+' · 请在 Word 中接受或拒绝修订');
-      }
-    }
-    if(notes.size>refs)add(1,'批注文件中另有内容','批注总数 '+notes.size+'，请核对审阅面板');
-    if(!refs&&!edits&&!notes.size)add(2,'正文审阅标记','未发现常见批注引用和增删修订');
+    await inspectWord(z,add,check,opts);
   }else if(type==='pptx'){
     const pres=await xml(z,'ppt/presentation.xml',true);
     // Section extensions also contain slide IDs. Only the presentation's
