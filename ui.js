@@ -57,11 +57,11 @@ const data=[
 ];
 const $=s=>document.querySelector(s),app=$('#app'),dlg=$('dialog'),I=(n,c='currentColor')=>`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[n]}</svg>`
 const B=(t,f,c='btn')=>`<button class="${c}" onclick="${f}">${t}</button>`,P=(t,f)=>B(t,f,'btn primary'),tile=(i,c)=>`<span class="tile" style="color:${c}">${I(i)}</span>`,head=(t,r='')=>`<div class="section flex"><h2 class="grow">${t}</h2>${r}</div>`,esc=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
-const tag=(j,t)=>`<span class="tag" style="color:${['#de4949','#cb7906','#07966c','#7a869a'][j]}">${I(['CircleAlert','TriangleAlert','CircleCheck','CircleHelp'][j])}${t}</span>`
-function modal(t,s){dlg.innerHTML=`<div class="flex"><h2 class="grow">${t}</h2><button class="icon" aria-label="关闭" onclick="dlg.close()">${I('X')}</button></div>`+s;if(!dlg.open)dlg.showModal()}
+const tag=(j,t)=>`<span class="tag" style="color:var(--level-${j})">${I(['CircleAlert','TriangleAlert','CircleCheck','CircleHelp'][j])}${t}</span>`
+function modal(t,s){dlg.setAttribute("aria-labelledby","dialogTitle");dlg.innerHTML=`<div class="flex"><h2 class="grow" id="dialogTitle">${t}</h2><button class="icon" aria-label="关闭" onclick="dlg.close()">${I('X')}</button></div>`+s;if(!dlg.open)dlg.showModal()}
 function nav(i,k,t,c){return B(I(k,c)+t,typeof i==='number'?'start('+i+')':"go('"+i+"')",page===i||(['prep','report'].includes(page)&&n===i)?'on':'')}
-function menu(){return `<aside><div class="brand"><img src="assets/Before.svg" alt="">Before</div>${nav('home','PanelsTopLeft','工作台')}${nav('history','History','检查记录')}${nav('rules','SlidersHorizontal','规则库')}<small>检查场景</small>${data.map(([t,k,c],i)=>nav(i,k,t,c)).join('')}<footer><div>${nav('settings','Settings','设置')}</div></footer></aside>`}
-function toggle(){document.body.classList.toggle(innerWidth>850?'hide':'open')}
+function menu(){return `<aside id="sidebar" aria-label="导航"><div class="brand"><img src="assets/Before.svg" alt="">Before</div>${nav('home','PanelsTopLeft','工作台')}${nav('history','History','检查记录')}${nav('rules','SlidersHorizontal','规则库')}<small>检查场景</small>${data.map(([t,k,c],i)=>nav(i,k,t,c)).join('')}<footer><div>${nav('settings','Settings','设置')}</div></footer></aside><div id="sidebarShade" aria-hidden="true" hidden onclick="toggle()"></div>`}
+
 const scopes=[
  '检查 Office 批注、修订和作者，比较同名源稿与 PDF 的保存时间和段落，也支持纯文本占位词。',
  '填写明确要求，逐项匹配文件名、扩展名、大小和材料清单。可同时检查文件内容。',
@@ -91,11 +91,16 @@ function go(p){
   token++;
   stopMedia();dlg.close();page=p;document.body.classList.remove('open');
   const title={home:'工作台',history:'检查记录',settings:'设置',rules:'规则库',prep:data[n][0],report:'检查结果'}[p];
-  app.innerHTML=menu()+`<main><div class="bar"><button class="icon" aria-label="切换侧栏" onclick="toggle()">${I('PanelLeft')}</button><b class="grow">${title}</b><span class="local">${I('ShieldCheck')}完全本地</span>${B(I('Zap')+'快速检查','pick(true)','quick')}</div><article>${({home,history:historyPage,settings,rules,prep,report})[p]()}</article></main>`;
+  app.innerHTML=menu()+`<main><div class="bar"><button id="sidebarToggle" aria-controls="sidebar" class="icon" aria-label="切换侧栏" onclick="toggle()">${I('PanelLeft')}</button><b class="grow">${title}</b><span class="local">${I('ShieldCheck')}完全本地</span><button class="icon paletteTrigger" title="查找操作 (${modifier}K)" aria-label="查找操作" onclick="openPalette()">${I('Search')}<kbd>${modifier}K</kbd></button>${B(I('Zap')+'快速检查','pick(true)','quick')}</div><article tabindex="-1" aria-label="${title}">${({home,history:historyPage,settings,rules,prep,report})[p]()}</article></main>`;
+  updateSidebar();
+  $('aside .on')?.setAttribute('aria-current','page');
+  document.title=title+' · Before';
+  if(keyboardInput)$('article').focus({preventScroll:true});
+  if(p==='report')$('.filters button').setAttribute('aria-pressed','true');
   window.scrollTo(0,0);
 }
 function home(){
-  return `<div class="hero"><img src="assets/folder.svg" alt=""><h1>拖入文件，开始检查</h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
+  return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
     '<div class="note">Before 1.4.1　·　One last check.</div>';
@@ -126,7 +131,11 @@ function openRecord(i){choices.clear();reportData=records[i];files=[];opts={};n=
 function pick(fast=false){
   quick=fast;$('#picker').value='';$('#picker').click();
 }
-$('#picker').onchange=e=>{const chosen=[...e.target.files];e.target.value='';receive(chosen,quick)};
+$('#picker').onchange=e=>{
+  const chosen=[...e.target.files],fast=quick;
+  quick=false;e.target.value='';receive(chosen,fast);
+};
+$('#picker').oncancel=()=>{quick=false};
 function receive(incoming,fast=false){
   if(!incoming.length)return;
   const replace=page!=='prep'||fast||n===7;
@@ -259,6 +268,9 @@ async function run(fast=false){
     <p id="scanDetail">所有内容均在本机处理</p>
     ${B('取消',"go('prep')")}
   </div>`;
+  $('.paletteTrigger').disabled=true;
+  $('.bar .quick').disabled=true;
+  document.dispatchEvent(new Event('before:scan'));
   const detail=$('#scanDetail');
   o.progress=message=>{if(!o.cancelled())detail.textContent=message};
   try{
@@ -458,17 +470,10 @@ async function device(video){
   }catch(e){if(id===token&&$('#deviceState')){stopMedia();$('#deviceState').textContent='设备不可用或未获授权。'+e.message}}
 }
 window.addEventListener('pagehide',stopMedia);
-app.addEventListener('click',e=>{if(document.body.classList.contains('open')&&e.target===app)toggle()});
+
 document.addEventListener('dragover',e=>{e.preventDefault();$('.hero')?.classList.add('drag')});
 document.addEventListener('dragleave',()=>$('.hero')?.classList.remove('drag'));
 document.addEventListener('drop',e=>{e.preventDefault();$('.hero')?.classList.remove('drag');if(!dlg.open)receive([...e.dataTransfer.files])});
-document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&!dlg.open){
-    if(document.body.classList.contains('open'))document.body.classList.remove('open');
-    else if($('#scanBar'))go('prep');
-  }
-  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='o'&&!dlg.open){e.preventDefault();pick()}
-});
 go('home');
 
 async function pdfView(i){

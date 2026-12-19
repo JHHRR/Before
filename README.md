@@ -18,6 +18,22 @@ Before 是一款离线交付检查工具。材料无需上传，可在同一次�
 - **Windows、Linux、Mac**　解压 Web ZIP，保留目录结构，用近期 Chrome 或 Edge 打开 index.html。无需服务端或账号。窄屏提供折叠导航，移动设备本地 HTML 支持因浏览器而异。
 - 从工作台拖入材料，或用 ⌘O / Ctrl+O 选择文件。快速检查会直接运行。若要核对附件或打印参数，先选左侧场景再添加文件。单次最多 20 个文件，每个 48 MiB，总计 120 MiB。
 
+## 快捷操作
+
+点击顶部的放大镜或按 ⌘K，输入场景名（如「提交材料」或 BeforeSubmit），用 ↑ ↓ 选择、回车执行。列表会随当前页面变化。正在检查时按 Esc 取消，弹窗打开时按 Esc 关闭。窄屏侧栏打开后可用 Tab 在导航项间切换，关闭后焦点回到侧栏按钮。
+
+| 操作 | Mac | 其他桌面浏览器 |
+| --- | --- | --- |
+| 查找操作 | ⌘K | Ctrl+K |
+| 选择文件或添加材料 | ⌘O | Ctrl+O |
+| 快速检查 | ⌥⌘O | Ctrl+Alt+O |
+| 开始检查或复查 | ⌘Enter | Ctrl+Enter |
+| 在报告中搜索 | ⌘F | Ctrl+F |
+| 打开报告导出选项 | ⌘E | Ctrl+E |
+| 设置 | ⌘, | Ctrl+, |
+
+系统或浏览器可能优先处理某些组合键。可使用放大镜菜单执行同一操作。Mac 应用的「显示」菜单还提供 ⌘1 工作台、⌘2 检查记录、⌘3 规则库和 ⌃⌘S 切换侧栏。原生菜单只接收可用操作标识，不传递文件信息。
+
 ## 检查范围
 
 | 场景 | v1.4.1 能力与边界 |
@@ -79,7 +95,7 @@ XLSX 通过工作簿关系定位工作表，按工作表名和单元格地址显
 
 ## 开发与测试
 
-运行时依赖已随仓库提供。直接打开 index.html 即可调试。engine.js 负责本地检查，images.js 处理图片和编辑器，ui.js 管理会话和交互，mac/Before.swift 提供 AppKit 与 WKWebView 外壳。
+运行时依赖已随仓库提供。直接打开 index.html 即可调试。engine.js 负责本地检查，images.js 处理图片和编辑器，ui.js 管理会话和交互，navigation.js 负责键盘、窄屏焦点和菜单联动，mac/Before.swift 提供 AppKit 与 WKWebView 外壳。
 
 在安装 Xcode 命令行工具的 Mac 上运行 ./build.sh 可生成 dist/Before.app、通用 Mac 压缩包、Web 压缩包和 SHA-256 清单。Linux 下运行脚本仅生成 Web 版，需要 zip 和 shasum。
 
@@ -92,6 +108,8 @@ npm install --no-save playwright
 npx playwright install chromium
 node tests/browser.cjs
 ```
+
+在 Mac 上还可运行 `dist/Before.app/Contents/MacOS/Before --smoke-test`，无窗口验证菜单可用状态、模拟文件选择回调、PDF 文本、图片解码和临时文件导出。
 
 也可将 CHROME 环境变量指向本机 Chrome。测试覆盖九个场景的主要路径、异常材料、导出与窄屏布局，不调用实际摄像头和麦克风。
 

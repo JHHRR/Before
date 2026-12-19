@@ -30,6 +30,7 @@ async function fixture(name,parts){
  'word/comments.xml':'<w:comments xmlns:w="w"><w:comment w:id="1"><w:t>verify this</w:t></w:comment></w:comments>'});
  fs.mkdirSync('work',{recursive:true});
  await page.screenshot({path:'work/home.png'});
+ await require('./navigation.cjs')({page,click,expect});
  // No history or stale report may be produced when cancelled mid-read.
  await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
  await page.evaluate(()=>{
