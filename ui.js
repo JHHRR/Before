@@ -161,7 +161,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+(hasWork()?'选择新一批':'选择文件'),'pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     resumeCard()+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.7.0　·　One last check.</div>';
+    '<div class="note">Before 1.8.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -171,7 +171,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.7.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.8.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){
   suspended=null;beginBatch(0);quick=false;records=[];reportData=null;
@@ -375,7 +375,7 @@ async function run(fast=false){
       await checkpoint(o,'正在读取文件');
       const found=await inspect(f,o);
       if(o.cancelled())return;
-      for(const row of found)row.indices=[i];
+      for(const row of found){row.indices=[i];row.fileFinding=true}
       rows.push(...found);
       $('#scanBar').value=i+1;
     }
@@ -427,6 +427,7 @@ function report(){
     (hasWork()?B('返回当前任务',"go('prep')",'link'):'')+'</div>':
     quickNotice()+B(I('ChevronLeft')+(editable?'返回材料':'新检查'),"go('prep')",'link');
   return top+head(esc(title),summary(rows))+'<p>'+data[mode][0]+' · '+time+'</p>'+
+    (!historical&&mode===1&&files.length?head('提交材料 · '+files.length+' 份',P('整理提交包','submissionBundle()')):'')+
     buttons.map((b,i)=>b?'<div class="row tint"><span class="grow">'+esc(files[i].name)+'</span>'+b+'</div>':'').join('')+
     head('检查明细',B(I('Download')+'导出报告','exportOptions()','link'))+
     reportTools()+
@@ -506,7 +507,7 @@ function exportOptions(){
 function downloadReport(filtered,countsOnly){
   const r=reportData;
   const rows=filtered?selectedRows():r.rows;
-  const model=reportModel(r,rows,countsOnly,'Before v1.7.0');
+  const model=reportModel(r,rows,countsOnly,'Before v1.8.0');
   const html=$('#reportFormat').value==='html';
   const content=html?printableReport(model):textReport(model);
   const type=html?'text/html':'text/plain';
@@ -519,12 +520,19 @@ function save(blob,name){
 }
 function renameCopy(i){
   const f=files[i];modal('重命名副本','<p>原文件保持不变，扩展名自动保留。</p><input type="text" id="newName"><div class="actions">'+P('保存副本','renameSave('+i+')')+'</div>');
-  $('#newName').value=f.name.replace(/\.[^.]+$/,'');
+  $('#newName').value=splitDeliveryName(f.name)[0];
 }
 function renameSave(i){
   const base=$('#newName').value.trim(),f=files[i];
-  if(!base||/[\\/]/.test(base))return notify('请输入合法文件名。');
-  save(f,base+(f.name.match(/\.[^.]+$/)?.[0]||''));dlg.close();
+  const name=base+splitDeliveryName(f.name)[1];
+  const problem=deliveryError(name);
+  if(!base||problem){
+    const input=$('#newName');
+    input.setCustomValidity(problem||'请填写文件名');
+    input.oninput=()=>input.setCustomValidity('');
+    input.reportValidity();return;
+  }
+  save(f,name);dlg.close();
 }
 async function clean(i){
   const f=files[i];

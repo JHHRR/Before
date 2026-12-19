@@ -81,3 +81,16 @@ dialog:has(#rehearsal){width:min(520px,94vw)}
   .rehearsalButtons{gap:6px}
   .rehearsalButtons .btn{padding:9px;font-size:13px}
 }
+dialog:has(#bundle){width:min(625px,94vw)}
+.bundleList{max-height:38vh;overflow:auto;margin:12px 0}
+.bundleItem{padding:12px 16px;overflow-wrap:anywhere}
+.bundleItem+.bundleItem{border-top:1px solid var(--line)}
+.bundleItem label{display:block;margin-bottom:5px}
+.bundleItem .flex input,.bundleOptions .grow{min-width:0;flex:1}
+.bundleItem .flex span{max-width:28%}
+.bundleItem small{display:block;margin:4px 0}
+.bundleOptions{flex-wrap:wrap;align-items:end}
+.bundleOptions .grow{min-width:135px}
+.bundleOptions label:last-child{padding:8px 0}
+.bundleError{color:var(--level-0)}
+#bundle .actions{margin-top:15px}

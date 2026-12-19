@@ -4,8 +4,8 @@
 <key>CFBundleIdentifier</key><string>io.github.jhhrr.before</string>
 <key>CFBundleName</key><string>Before</string>
 <key>CFBundleExecutable</key><string>Before</string>
-<key>CFBundleShortVersionString</key><string>1.7.0</string>
-<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>1.8.0</string>
+<key>CFBundleVersion</key><string>10</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Before.icns</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>

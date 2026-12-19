@@ -36,6 +36,7 @@ async function fixture(name,parts){
  await require("./printing.cjs")({page,click,expect,upload,check});
  await require("./rehearsal.cjs")({page,click,expect,upload,check,fixture});
  await require("./workbook.cjs")({page,click,expect,upload,check,fixture});
+ await require("./submission.cjs")({page,click,expect,upload,check});
  await require("./word.cjs")({page,click,expect,upload,check,fixture});
  // No history or stale report may be produced when cancelled mid-read.
  await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});

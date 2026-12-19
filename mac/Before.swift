@@ -129,6 +129,11 @@ final class Before: NSObject, NSApplicationDelegate, WKUIDelegate, WKDownloadDel
             pdf.addPage().drawText("Before smoke test");
             const doc = new File([await pdf.save()],"example.pdf");
             const checks = await inspect(doc);
+            const bundle = await verifiedBundle([
+                {file:f, name:"01_材料.txt", size:f.size},
+                {file:doc, name:"02_示例.pdf", size:doc.size}
+            ],()=>{},()=>true);
+            if(!bundle || bundle.size < doc.size)return false;
             const canvas = document.createElement("canvas");
             canvas.width = 40;
             canvas.height = 26;
