@@ -59,7 +59,14 @@ final class Before: NSObject, NSApplicationDelegate, WKUIDelegate, WKDownloadDel
             pdf.addPage().drawText("Before smoke test");
             const doc = new File([await pdf.save()],"example.pdf");
             const checks = await inspect(doc);
-            return !!document.querySelector(".hero") && rows[0].level === 1 && !!window.JSZip &&
+            const canvas = document.createElement("canvas");
+            canvas.width = 40;
+            canvas.height = 26;
+            const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+            const photo = await loadPicture(new File([png], "sample.png", {type:"image/png"}));
+            const valid = photo.bitmap.width === 40 && photo.bitmap.height === 26;
+            photo.bitmap.close();
+            return valid && !!document.querySelector(".hero") && rows[0].level === 1 && !!window.JSZip &&
                 checks.some(x => x.title.includes("非空白字符"));
             """, arguments:[:], in:nil, in:.page) { result in
             switch result {

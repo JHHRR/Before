@@ -169,23 +169,6 @@ async function stripOffice(f){
   z.file(path,new XMLSerializer().serializeToString(core));
   return new File([await z.generateAsync({type:'blob',compression:'DEFLATE'})],f.name.replace(/(\.[^.]+)$/,'_副本$1'),{type:f.type});
 }
-function jpegExif(bytes){
-  const v=new DataView(bytes);
-  if(v.getUint16(0)!==0xffd8)return null;
-  for(let i=2;i+10<v.byteLength;){
-    const marker=v.getUint16(i),size=v.getUint16(i+2);
-    if(marker===0xffda||size<2)break;
-    if(marker===0xffe1&&v.getUint32(i+4)===0x45786966){
-      const base=i+10,le=v.getUint16(base)===0x4949;
-      const offset=base+v.getUint32(base+4,le);
-      const tags=[];
-      for(let k=0;k<v.getUint16(offset,le);k++)tags.push(v.getUint16(offset+2+k*12,le));
-      return {gps:tags.includes(0x8825),device:tags.includes(0x110)||tags.includes(0x10f)};
-    }
-    i+=size+2;
-  }
-  return null;
-}
 async function inspect(f,opts={}){
   const rows=[];
   const add=(level,title,detail)=>{if(rows.length<150||level===3)rows.push({level,title,detail:String(detail),file:f.name})};
@@ -200,13 +183,8 @@ async function inspect(f,opts={}){
       const lines=(await f.text()).split(/\r?\n/).map((s,i)=>['第 '+(i+1)+' 行',s]);
       inspectLines(lines,add);opts.texts?.set(f,lines);
     }else if(pictures.includes(type)){
-      const bitmap=await createImageBitmap(f);
+      const {bitmap}=await loadPicture(f,add);
       add(2,'图片尺寸',bitmap.width+' × '+bitmap.height+' px');bitmap.close();
-      if(['jpg','jpeg'].includes(type)){
-        const info=jpegExif(await f.arrayBuffer());
-        if(info)add(1,info.gps?'含 GPS 定位字段':'含 EXIF 元数据',info.device?'同时含设备信息':'请查看分享副本');
-        else add(2,'未读到 JPEG EXIF 段','不覆盖其他元数据');
-      }
       add(3,'画面隐私需手动核对','请查看地址、二维码、人脸和背景倒影');
     }else throw Error('暂不支持这种文件格式');
   }catch(e){add(3,'无法完整检查',/encrypt|password/i.test(e.message)?'文件已加密，请解锁后重试':e.message.slice(0,150))}

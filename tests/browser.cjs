@@ -162,12 +162,7 @@ async function fixture(name,parts){
  assert.doesNotMatch(await page.locator('#results').innerText(),/旧版/);
  await click('公开发布');await page.locator('textarea').fill('离家');await check();await expect('可能透露行程');
  await click('参加会议');await expect('共享前确认');await click('工作台');
- await upload({name:'demo.png',mimeType:'image/png',buffer:fs.readFileSync('work/home.png')});await check();await click('遮挡与导出');
- await page.waitForFunction(()=>!!document.querySelector('canvas')?.export);
- const box=await page.locator('canvas').boundingBox();
- await page.mouse.move(box.x+10,box.y+10);await page.mouse.down();await page.mouse.move(box.x+50,box.y+50);await page.mouse.up();
- const pixels=await page.evaluate(()=>Array.from(document.querySelector('canvas').getContext('2d').getImageData(35,35,1,1).data));
- assert.deepEqual(pixels,[23,34,52,255]);await click('撤销');await page.keyboard.press('Escape');
+ await require('./images.cjs')({page,upload,check,click,expect});
  await click('工作台');await page.setViewportSize({width:390,height:844});
  await page.screenshot({path:'work/mobile.png'});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);

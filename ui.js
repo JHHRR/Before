@@ -98,7 +98,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1>拖入文件，开始检查</h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.3.0　·　One last check.</div>';
+    '<div class="note">Before 1.4.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -108,7 +108,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.3.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.4.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){choices.clear();$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
 function recent(max){
@@ -345,7 +345,7 @@ function downloadReport(filtered,countsOnly){
   const scope=rows.length===r.rows.length?'全部检查项':'部分检查项 · 已筛选';
   const counts=labels.map((label,i)=>label+' '+rows.filter(x=>x.level===i).length+' 项').join('　');
   const body=countsOnly?'':rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n');
-  const text=['Before v1.3.0 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
+  const text=['Before v1.4.0 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
   save(new Blob([text],{type:'text/plain;charset=utf-8'}),countsOnly?'Before-summary.txt':'Before-report.txt');
   dlg.close();
 }
@@ -372,36 +372,6 @@ async function clean(i){
     out.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
   }catch(e){out.textContent=e.message}
 }
-async function editPhoto(i){
-  const f=files[i];
-  modal('图片副本','<p>在图片上拖动以遮挡区域。保存为重新绘制的 PNG，不复制原始 EXIF。请检查剩余画面。</p><canvas id="photo"></canvas><div class="actions">'+B('撤销','undoMask()')+P('另存 PNG','exportPhoto()')+'</div>');
-  const canvas=$('#photo');
-  try{
-    const bmp=await createImageBitmap(f);
-    if(!canvas.isConnected||!dlg.open){bmp.close();return}
-    if(bmp.width*bmp.height>24000000){bmp.close();throw Error('图片超过 2400 万像素，请先缩小')}
-    canvas.width=bmp.width;canvas.height=bmp.height;
-    const c=canvas.getContext('2d'), masks=[];
-    function paint(extra){
-      c.clearRect(0,0,canvas.width,canvas.height);c.drawImage(bmp,0,0);c.fillStyle='#172234';
-      for(const box of masks)c.fillRect(...box);
-      if(extra)c.fillRect(...extra);
-    }
-    paint();
-    let startPoint;
-    const point=e=>{const b=canvas.getBoundingClientRect();return [(e.clientX-b.left)*canvas.width/b.width,(e.clientY-b.top)*canvas.height/b.height]};
-    const rect=e=>{const [x,y]=point(e),[a,b]=startPoint;return [Math.floor(Math.min(a,x)),Math.floor(Math.min(b,y)),Math.ceil(Math.abs(x-a))+1,Math.ceil(Math.abs(y-b))+1]};
-    canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);startPoint=point(e)};
-    canvas.onpointermove=e=>{if(startPoint)paint(rect(e))};
-    canvas.onpointercancel=()=>{startPoint=null;paint()};
-    canvas.onpointerup=e=>{if(startPoint)masks.push(rect(e));startPoint=null;paint()};
-    canvas.undo=()=>{masks.pop();paint()};
-    canvas.export=()=>canvas.toBlob(blob=>{if(!blob)return notify('图片导出失败');save(blob,f.name.replace(/\.[^.]+$/,'_分享.png'));dlg.close()},'image/png');
-    dlg.addEventListener('close',()=>{bmp.close();canvas.width=0},{once:true});
-  }catch(e){notify('无法打开图片。'+e.message)}
-}
-function undoMask(){$('#photo')?.undo?.()}
-function exportPhoto(){$('#photo')?.export?.()}
 function meet(){
   return '<div class="box pad stack"><div class="flex actions">'+B('测试扬声器','tone()')+B('测试麦克风','device(false)')+B('测试摄像头','device(true)')+B('停止','stopMedia()')+'</div><p id="deviceState" role="status">请选择设备，授权后只在本机预览。</p><video id="camera" muted autoplay playsinline hidden></video><meter id="level" min="0" max="1" hidden></meter></div>'+head('共享前确认')+
     ['会议软件已选择同一组设备','私人窗口已关闭，通知已静音','只共享需要展示的窗口','已在会议软件内确认预览'].map(t=>'<label class="row"><input type="checkbox">'+t+'</label>').join('');

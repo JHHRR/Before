@@ -18,3 +18,14 @@ button:disabled{opacity:.42;cursor:default}#sheet{cursor:default;touch-action:au
 .report-tools input,.report-tools select{min-width:0;width:100%;text-overflow:ellipsis;color:var(--ink);background:var(--soft);border:1px solid var(--line);padding:10px 12px;border-radius:10px;font:inherit}
 .report-count{margin-bottom:8px}.filters{margin-bottom:4px}
 @media(max-width:540px){.report-tools{grid-template-columns:1fr}.filters{gap:5px}.filters button{font-size:12px;padding:6px}}
+.photoTools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.photoTools select{width:auto;margin-left:auto}
+.photoTools label{display:flex;gap:5px;align-items:center}
+.photoViewport{overflow:auto;max-height:52vh;background:var(--soft);border:1px solid var(--line);overscroll-behavior:contain}
+#photo{max-width:none;height:auto}
+#photoEditor .actions{margin-top:14px}
+#photoEditor [hidden]{display:none}
+#original{touch-action:none;user-select:none;-webkit-user-select:none}
+#photoHelp{margin-bottom:12px}
+@media(max-width:540px){dialog:has(#photo){padding:15px}.photoTools select{margin-left:0}.photoTools .btn{font-size:13px;padding:6px 9px}.photoViewport{max-height:42vh}#photoState{flex-basis:100%}}
+#photoTool{margin-left:0}
