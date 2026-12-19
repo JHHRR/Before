@@ -98,7 +98,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1>拖入文件，开始检查</h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.4.0　·　One last check.</div>';
+    '<div class="note">Before 1.4.1　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -108,7 +108,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.4.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.4.1')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){choices.clear();$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
 function recent(max){
@@ -246,25 +246,57 @@ async function run(fast=false){
     catch(e){return notify(e.message)}
   }
   if(n===3&&ruleList(o.required).length>60)return notify('单次最多核对 60 项必需材料。');
-  const current=++token, batch=files.slice(), rows=crossCheck(batch,o);
-  o.texts=new Map();o.cancelled=()=>current!==token;
-  $('article').innerHTML='<div class="hero"><img src="assets/folder.svg" alt=""><h2 id="progress">正在检查</h2><p>所有内容均在本机处理</p>'+B('取消',"go('prep')")+'</div>';
-  for(const [i,f] of batch.entries()){
-    if(current!==token)return;
-    $('#progress').textContent='正在检查 '+(i+1)+' / '+batch.length;
-    await new Promise(r=>setTimeout(r,25));
-    if(current!==token)return;
-    const found=await inspect(f,o);
-    if(current!==token)return;
-    if(n===2&&o.minutes>0){
-      const count=found.find(x=>/^已读取 \d+ 页/.test(x.title));
-      if(count)found.push({level:2,title:'彩排参考',detail:'含隐藏页平均每页约 '+Math.round(o.minutes*60/parseInt(count.title.slice(4)))+' 秒',file:f.name});
+  const current=++token,batch=files.slice(),pairs=versionPairs(batch,choices);
+  const rows=crossCheck(batch,o);
+  o.texts=new Map();
+  o.comparisonFiles=new Set(pairs.filter(p=>p.pdf).flatMap(p=>[p.src,p.pdf]));
+  o.cancelled=()=>current!==token;
+  $('article').innerHTML=`<div class="hero scan">
+    <img src="assets/folder.svg" alt="">
+    <h2 id="progress" role="status">正在检查</h2>
+    <div id="scanName"></div>
+    <progress id="scanBar" aria-label="已检查文件数" value="0" max="${batch.length||1}"></progress>
+    <p id="scanDetail">所有内容均在本机处理</p>
+    ${B('取消',"go('prep')")}
+  </div>`;
+  const detail=$('#scanDetail');
+  o.progress=message=>{if(!o.cancelled())detail.textContent=message};
+  try{
+    for(const [i,f] of batch.entries()){
+      $('#progress').textContent='正在检查 '+(i+1)+' / '+batch.length;
+      $('#scanName').textContent=f.name;
+      o.lastYield=-Infinity;
+      await checkpoint(o,'正在读取文件');
+      const found=await inspect(f,o);
+      if(o.cancelled())return;
+      if(n===2&&o.minutes>0){
+        const count=found.find(x=>/^已读取 \d+ 页/.test(x.title));
+        if(count)found.push({level:2,title:'彩排参考',detail:'含隐藏页平均每页约 '+Math.round(o.minutes*60/parseInt(count.title.slice(4)))+' 秒',file:f.name});
+      }
+      for(const row of found)row.indices=[i];
+      rows.push(...found);
+      $('#scanBar').value=i+1;
     }
-    for(const row of found)row.indices=[i];
-    rows.push(...found);
+    if(pairs.length){
+      $('#progress').textContent='正在对照版本';
+      $('#scanName').textContent='';
+      o.lastYield=-Infinity;
+      await checkpoint(o,'匹配源稿和导出件');
+      rows.push(...await compareText(o.texts,pairs,batch,o));
+    }
+  }catch(error){
+    if(!o.cancelled()){
+      go('prep');
+      notify('本轮检查已停止，材料仍保留。'+String(error.message||'请重试').slice(0,160));
+    }
+    return;
+  }finally{
+    o.texts.clear();
+    o.comparisonFiles.clear();
   }
-  rows.push(...compareText(o.texts,versionPairs(batch,choices),batch));
-  rows.sort((a,b)=>[0,1,3,2][a.level]-[0,1,3,2][b.level]);
+  if(o.cancelled())return;
+  const rank=row=>row.title==='部分明细已省略'?-1:[0,1,3,2][row.level];
+  rows.sort((a,b)=>rank(a)-rank(b));
   reportData={rows,mode:n,names:batch.map(f=>f.name),title:batch.map(f=>f.name).join('、')||data[n][0],time:new Date().toLocaleString('zh-CN')};
   if(keep){records.unshift(reportData);records.length=Math.min(records.length,30)}
   go('report');
@@ -285,7 +317,7 @@ function report(){
     buttons.map((b,i)=>b?'<div class="row tint"><span class="grow">'+esc(files[i].name)+'</span>'+b+'</div>':'').join('')+
     head('检查明细',B(I('Download')+'导出报告','exportOptions()','link'))+
     reportTools()+
-    '<div class="box" id="results">'+results(rows)+'</div><div class="actions">'+B('回到工作台',"go('home')")+(editable?P('重新检查','run()'):'')+'</div><div class="note">结果仅覆盖已检查项，请自行确认交付版本。</div>';
+    '<div class="box" id="results">'+resultPage(rows)+'</div><div class="actions">'+B('回到工作台',"go('home')")+(editable?P('重新检查','run()'):'')+'</div><div class="note">结果仅覆盖已检查项，请自行确认交付版本。</div>';
 }
 function reportTools(){
   const options=reportData.names.map((name,i)=>`<option value="${i}">${i+1} · ${esc(name)}</option>`);
@@ -312,13 +344,29 @@ function selectedRows(){
     return !query||[r.title,r.detail,r.file].some(s=>s.normalize().toLowerCase().includes(query));
   });
 }
-function results(rows){
-  return rows.map(r=>'<div class="row">'+tag(r.level,labels[r.level])+'<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(r.file)+'</small></span></div>').join('')||'<div class="pad">没有匹配的检查项。请调整筛选条件。</div>';
+const pageSize=60;
+function resultPage(rows,start=0){
+  const items=rows.slice(start,start+pageSize).map(r=>
+    '<div class="row">'+tag(r.level,labels[r.level])+
+    '<span class="grow"><b>'+esc(r.title)+'</b><small>'+esc(r.detail)+'</small><small>'+esc(r.file)+'</small></span></div>'
+  ).join('');
+  if(!items)return '<div class="pad">没有匹配的检查项。请调整筛选条件。</div>';
+  const next=start+pageSize;
+  return items+(next<rows.length?
+    '<div class="row center" id="moreResults">'+B('继续显示 · 剩余 '+(rows.length-next)+' 项','appendResults('+next+')','link')+'</div>':'');
+}
+function appendResults(start){
+  const button=$('#moreResults');
+  if(!button)return;
+  const previous=button.previousElementSibling;
+  button.outerHTML=resultPage(selectedRows(),start);
+  const first=previous.nextElementSibling;
+  first.tabIndex=-1;first.focus({preventScroll:true});
 }
 function filterRows(level){
   if(level!==undefined) $('.filters').dataset.level=level;
   const rows=selectedRows();
-  $('#results').innerHTML=results(rows);
+  $('#results').innerHTML=resultPage(rows);
   $('#count').textContent='显示 '+rows.length+' / '+reportData.rows.length+' 项';
   document.querySelectorAll('.filters button').forEach((b,i)=>{
     const active=i===Number($('.filters').dataset.level)+1;
@@ -334,7 +382,7 @@ function resetFilters(){
 function exportOptions(){
   const rows=selectedRows();
   const all=reportData.rows;
-  modal('导出报告','<p>详细报告含文件名、路径、批注或原文片段。仅需分享数量时，请使用匿名统计。</p>'+
+  modal('导出报告','<p>导出包含尚未展开的匹配项。详细报告含文件名、路径、批注或原文片段。仅需分享数量时，请使用匿名统计。</p>'+
     '<div class="stack"><div>'+B('仅导出匿名统计 · 当前 '+rows.length+' 项','downloadReport(true,true)')+'</div>'+
     (rows.length&&rows.length<all.length?'<div>'+B('导出筛选结果 · '+rows.length+' 项','downloadReport(true,false)')+'</div>':'')+
     '<div>'+P('导出全部详情 · '+all.length+' 项','downloadReport(false,false)')+'</div></div>');
@@ -345,7 +393,7 @@ function downloadReport(filtered,countsOnly){
   const scope=rows.length===r.rows.length?'全部检查项':'部分检查项 · 已筛选';
   const counts=labels.map((label,i)=>label+' '+rows.filter(x=>x.level===i).length+' 项').join('　');
   const body=countsOnly?'':rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n');
-  const text=['Before v1.4.0 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
+  const text=['Before v1.4.1 · '+scope,countsOnly?'':r.time,counts,body].filter(Boolean).join('\n\n');
   save(new Blob([text],{type:'text/plain;charset=utf-8'}),countsOnly?'Before-summary.txt':'Before-report.txt');
   dlg.close();
 }
@@ -366,7 +414,11 @@ async function clean(i){
   modal('移除作者属性','<p>仅移除核心属性中的作者和最后编辑者。正文、修订和批注仍保留。重新打包可能使签名失效。</p><div id="output">正在生成并复查副本…</div>');
   const out=$('#output');
   try{
-    const copy=await stripOffice(f),rows=await inspect(copy);
+    const cancelled=()=>!out.isConnected||!dlg.open;
+    const copy=await stripOffice(f);
+    if(cancelled())return;
+    const rows=await inspect(copy,{cancelled});
+    if(cancelled())return;
     if(rows.some(r=>r.title==='无法完整检查'||r.title.startsWith('含作者')))throw Error('复查失败，已停止导出');
     out.innerHTML='<p>复查未发现上述两个字段 · '+esc(copy.name)+'</p><button class="btn primary">另存副本</button>';
     out.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
@@ -411,7 +463,10 @@ document.addEventListener('dragover',e=>{e.preventDefault();$('.hero')?.classLis
 document.addEventListener('dragleave',()=>$('.hero')?.classList.remove('drag'));
 document.addEventListener('drop',e=>{e.preventDefault();$('.hero')?.classList.remove('drag');if(!dlg.open)receive([...e.dataTransfer.files])});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape')document.body.classList.remove('open');
+  if(e.key==='Escape'&&!dlg.open){
+    if(document.body.classList.contains('open'))document.body.classList.remove('open');
+    else if($('#scanBar'))go('prep');
+  }
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='o'&&!dlg.open){e.preventDefault();pick()}
 });
 go('home');
@@ -447,46 +502,91 @@ async function pdfView(i){
   }catch(e){info.textContent='无法预览此 PDF'}
 }
 
-// Work from the original binary only after the user explicitly requests a new ZIP.
+// Every file is opt-in for exclusion, including entries outside the report limit.
 async function repack(i){
   const f=files[i];
-  modal('整理 ZIP 副本','<p>勾选需要从新包排除的文件。默认全部保留，目录结构可能重新生成。未检查包内代码。</p><div id="zipList">正在读取目录…</div>');
+  modal('整理 ZIP 副本','<p>勾选要排除的文件。默认全部保留，不执行包内代码。</p><div id="zipList">正在读取目录…</div>');
   const container=$('#zipList');
+  const active=()=>container.isConnected&&dlg.open;
   try{
     const z=await archive(f);
-    const entries=Object.values(z.files).filter(e=>!e.dir);
+    if(!active())return;
+    const entries=zipEntries(z);
     if(!entries.length||entries.length>1200)throw Error('整理功能仅支持含 1–1200 个文件的 ZIP。');
-    const risks=new Set(reportData.rows.filter(r=>r.indices?.includes(i)&&['疑似私密配置','可能无需交付'].includes(r.title)).map(r=>r.detail.split(' · ')[0]));
-    entries.sort((a,b)=>Number(risks.has(b.name))-Number(risks.has(a.name))||a.name.localeCompare(b.name));
-    container.innerHTML='<div class="box zipEntries">'+entries.map((e,k)=>'<label class="row"><input type="checkbox" data-index="'+k+'"><span class="grow">'+esc(e.name)+'</span>'+(risks.has(e.name)?tag(1,'复核'):'')+'</label>').join('')+'</div><p id="zipCount"></p><div class="actions"><button class="btn primary">预览差异</button></div>';
-    const button=container.querySelector('button'),count=container.querySelector('#zipCount');
-    const selection=()=>[...container.querySelectorAll('input:checked')].map(el=>entries[+el.dataset.index].name);
-    container.onchange=()=>{
-      const len=selection().length;
-      count.textContent='排除 '+len+' 项 · 保留 '+(entries.length-len)+' 个文件';
-      button.disabled=len===0||len===entries.length;
-    };
-    container.onchange();
-    button.onclick=()=>{
-      const omit=selection();
-      container.innerHTML='<div class="tint zipEntries">'+omit.map(name=>'<div>− '+esc(name)+'</div>').join('')+'</div><p>原包保持不变。新包保留 '+(entries.length-omit.length)+' 个文件。请核对排除项。</p><div class="actions">'+B('重新选择','repack('+i+')')+'<button class="btn primary" id="zipSave">生成并复查</button></div>';
-      container.querySelector('#zipSave').onclick=async()=>{
-        container.textContent='正在重新打包…';
-        try{
-          const deleted=new Set(omit);
-          const expected=entries.filter(e=>!deleted.has(e.name)).map(e=>e.name).sort();
-          for(const name of omit)z.remove(name);
-          const blob=await z.generateAsync({type:'blob',compression:'DEFLATE'});
-          if(blob.size>48*MB)throw Error('生成结果超过 48 MB');
-          const copy=new File([blob],f.name.replace(/\.zip$/i,'_副本.zip'),{type:'application/zip'});
-          const check=await archive(copy);
-          const actual=Object.values(check.files).filter(e=>!e.dir).map(e=>e.name).sort();
-          if(JSON.stringify(expected)!==JSON.stringify(actual))throw Error('目录复核不一致，已取消导出');
-          const warnings=(await inspect(copy)).filter(r=>r.level<=1);
-          container.innerHTML='<p>目录复核一致 · '+actual.length+' 个文件，仍有 '+warnings.length+' 项需复核。</p><button class="btn primary">保存 ZIP 副本</button>';
-          container.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
-        }catch(e){container.textContent=e.message}
+    const omitted=new Set();
+    let query='',mode='all';
+    function render(){
+      container.innerHTML=`<div class="report-tools">
+        <input type="search" aria-label="查找包内文件" placeholder="查找文件或目录">
+        <select aria-label="筛选包内文件">
+          <option value="all">全部文件</option>
+          <option value="private">疑似私密配置</option>
+          <option value="other">可能无需交付</option>
+          <option value="omitted">已选排除项</option>
+        </select></div>
+        <div class="box zipEntries"></div><p id="zipCount" aria-live="polite"></p>
+        <div class="actions"><button class="btn" id="clearZip">清空选择</button>
+        <button class="btn primary" id="previewZip">预览差异</button></div>`;
+      const search=container.querySelector('input');
+      const filter=container.querySelector('select');
+      const list=container.querySelector('.zipEntries');
+      const count=container.querySelector('#zipCount');
+      const button=container.querySelector('#previewZip');
+      const clear=container.querySelector('#clearZip');
+      search.value=query;filter.value=mode;
+      function update(){
+        count.textContent='当前显示 '+list.childElementCount+' 项 · 共排除 '+omitted.size+' 项 · 保留 '+(entries.length-omitted.size)+' 个文件';
+        clear.disabled=omitted.size===0;
+        button.disabled=omitted.size===0||omitted.size===entries.length;
+      }
+      function refresh(){
+        query=search.value;mode=filter.value;
+        const match=query.trim().normalize().toLowerCase();
+        list.innerHTML=entries.map(({entry,priority},k)=>{
+          if(match&&!entry.name.normalize().toLowerCase().includes(match))return '';
+          if(mode==='private'&&priority!==2||mode==='other'&&priority!==1||mode==='omitted'&&!omitted.has(entry.name))return '';
+          const hint=priority===2?tag(1,'配置'):priority===1?tag(1,'复核'):'';
+          return '<label class="row"><input type="checkbox" data-index="'+k+'" '+(omitted.has(entry.name)?'checked':'')+'><span class="grow">'+esc(entry.name)+'</span>'+hint+'</label>';
+        }).join('');
+        update();
+      }
+      list.onchange=e=>{
+        const name=entries[Number(e.target.dataset.index)].entry.name;
+        if(e.target.checked)omitted.add(name);else omitted.delete(name);
+        if(mode==='omitted')refresh();else update();
       };
-    };
-  }catch(e){container.textContent=e.message}
+      clear.onclick=()=>{omitted.clear();refresh()};
+      search.oninput=filter.onchange=refresh;
+      button.onclick=preview;
+      refresh();
+    }
+    function preview(){
+      const lines=[...omitted].map(name=>'<div>− '+esc(name)+'</div>').join('');
+      container.innerHTML='<div class="tint zipEntries">'+lines+'</div><p>原包保持不变。新包保留 '+(entries.length-omitted.size)+' 个文件。请核对所有排除项。</p><div class="actions"><button class="btn" id="backZip">返回选择</button><button class="btn primary" id="zipSave">生成并复查</button></div>';
+      container.querySelector('#backZip').onclick=render;
+      container.querySelector('#zipSave').onclick=generate;
+    }
+    async function generate(){
+      container.textContent='正在重新打包…';
+      try{
+        const expected=entries.map(x=>x.entry.name).filter(name=>!omitted.has(name)).sort();
+        for(const name of omitted)z.remove(name);
+        const blob=await z.generateAsync({type:'blob',compression:'DEFLATE'},meta=>{
+          if(active())container.textContent='正在重新打包 · '+Math.floor(meta.percent)+'%';
+        });
+        if(!active())return;
+        if(blob.size>48*MB)throw Error('生成结果超过 48 MB');
+        const copy=new File([blob],f.name.replace(/\.zip$/i,'_副本.zip'),{type:'application/zip'});
+        const check=await archive(copy);
+        const actual=Object.values(check.files).filter(e=>!e.dir).map(e=>e.name).sort();
+        if(JSON.stringify(expected)!==JSON.stringify(actual))throw Error('目录复核不一致，已取消导出');
+        let warnings=0;
+        await inspectZip(copy,(level,title)=>{if(level===1&&title!=='目录复核汇总')warnings++},{cancelled:()=>!active()});
+        if(!active())return;
+        container.innerHTML='<p>目录复核一致 · '+actual.length+' 个文件，仍有 '+warnings+' 项需复核。</p><button class="btn primary">保存 ZIP 副本</button>';
+        container.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
+      }catch(e){if(active())container.textContent=e.message}
+    }
+    render();
+  }catch(e){if(active())container.textContent=e.message}
 }

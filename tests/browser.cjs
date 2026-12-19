@@ -30,6 +30,38 @@ async function fixture(name,parts){
  'word/comments.xml':'<w:comments xmlns:w="w"><w:comment w:id="1"><w:t>verify this</w:t></w:comment></w:comments>'});
  fs.mkdirSync('work',{recursive:true});
  await page.screenshot({path:'work/home.png'});
+ // No history or stale report may be produced when cancelled mid-read.
+ await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
+ await page.evaluate(()=>{
+   const previous=File.prototype.arrayBuffer;
+   File.prototype.arrayBuffer=async function(){
+     File.prototype.arrayBuffer=previous;
+     await new Promise(resolve=>{window.finishSlowFile=resolve});
+     return previous.call(this);
+   };
+ });
+ await click('开始检查');
+ await page.waitForFunction(()=>typeof window.finishSlowFile==='function');
+ await expect('slow.txt');
+ await page.keyboard.press('Escape');
+ await expect('开始检查');
+ await page.evaluate(()=>window.finishSlowFile());
+ await click('检查记录');await expect('尚无检查记录');
+ await click('工作台');
+ await upload({name:'line-breaks.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
+ await check();await expect('第 3 行 · TODO');
+ await upload({name:'bom.txt',mimeType:'text/plain',buffer:Buffer.from('\ufeff示例\r待补充','utf16le')});
+ await check();await expect('第 2 行 · 待补充');
+ await upload({name:'invalid.csv',mimeType:'text/csv',buffer:Buffer.from([0xc3,0x28])});
+ await check();await expect('文本编码无法识别');
+ assert.equal(await page.getByText('占位词检查').count(),0);
+ await upload({name:'binary.md',mimeType:'text/plain',buffer:Buffer.from('body\0text')});
+ await check();await expect('包含二进制内容');
+ await upload({name:'many.txt',mimeType:'text/plain',buffer:Buffer.from('\n'.repeat(1800000)+'TODO')});
+ await check();await expect('第 1800001 行 · TODO');
+ await upload({name:'markers.md',mimeType:'text/plain',buffer:Buffer.from('TODO\n'.repeat(12))});
+ await check();await expect('还有 2 处疑似占位文字');
+ await click('设置');await click('清空会话');
  if(process.env.OFFICE_FIXTURES){
    const cases={
      docx:['Check the example','保留批注'],
@@ -152,6 +184,42 @@ async function fixture(name,parts){
  const zipped=page.waitForEvent('download');await click('保存 ZIP 副本');
  const repacked=await JSZip.loadAsync(fs.readFileSync(await (await zipped).path()));
  assert.equal(repacked.file('.env'),null);assert.equal(await repacked.file('README.md').async('string'),'/Users/example/work');
+ const largeZip=Object.fromEntries(Array.from({length:166},(_,i)=>['logs/test-'+i+'.log','demo']));
+ largeZip['a · b/.env']='sample';
+ largeZip['src/.env.example']='public';
+ largeZip['docs/info.txt']='read me';
+ await upload(await fixture('project.zip',largeZip));await check();
+ await expect('部分明细已省略');await expect('疑似私密配置 1 项');
+ assert.equal(await page.locator('#results .row:not(#moreResults)').count(),60);
+ await click('导出报告');
+ const bulk=page.waitForEvent('download');
+ await page.getByText('导出全部详情',{exact:false}).click();
+ const full=fs.readFileSync(await (await bulk).path(),'utf8');
+ assert.match(full,/仅检查常见文件名和小型 README/);
+ assert.equal(full.split('可能无需交付\n').length-1,147);
+ await page.locator('#moreResults button').click();
+ assert.equal(await page.locator('#results .row:not(#moreResults)').count(),120);
+ await page.getByLabel('搜索结果').fill('a · b/.env');
+ assert.equal(await page.locator('#results .row').count(),1);
+ await click('整理副本');
+ await page.getByLabel('筛选包内文件').selectOption('private');
+ assert.equal(await page.locator('.zipEntries .row').count(),1);
+ await page.locator('.zipEntries input').first().check();
+ await page.getByLabel('筛选包内文件').selectOption('other');
+ await page.getByLabel('查找包内文件').fill('test-165.log');
+ await page.locator('.zipEntries input').first().check();
+ await click('预览差异');await expect('− a · b/.env');await expect('− logs/test-165.log');
+ await click('返回选择');
+ assert(await page.locator('.zipEntries input').first().isChecked());
+ await page.getByLabel('查找包内文件').fill('');
+ await page.getByLabel('筛选包内文件').selectOption('omitted');
+ assert.equal(await page.locator('.zipEntries .row').count(),2);
+ await click('预览差异');await click('生成并复查');await expect('仍有 165 项需复核');
+ const filteredZip=page.waitForEvent('download');await click('保存 ZIP 副本');
+ const cleanZip=await JSZip.loadAsync(fs.readFileSync(await (await filteredZip).path()));
+ assert.equal(cleanZip.file('a · b/.env'),null);
+ assert.equal(cleanZip.file('logs/test-165.log'),null);
+ assert.equal(await cleanZip.file('src/.env.example').async('string'),'public');
  await upload({name:'bad.pdf',mimeType:'application/pdf',buffer:Buffer.from('bad')});await check();await expect('无法完整检查');
  await click('发送邮件');await click('清空材料');await page.locator('textarea').fill('附件');await check();await expect('列表为空');
  await click('返回材料');await upload(file);

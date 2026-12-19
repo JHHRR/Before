@@ -29,3 +29,8 @@ button:disabled{opacity:.42;cursor:default}#sheet{cursor:default;touch-action:au
 #photoHelp{margin-bottom:12px}
 @media(max-width:540px){dialog:has(#photo){padding:15px}.photoTools select{margin-left:0}.photoTools .btn{font-size:13px;padding:6px 9px}.photoViewport{max-height:42vh}#photoState{flex-basis:100%}}
 #photoTool{margin-left:0}
+#scanName{overflow-wrap:anywhere;margin:6px auto;max-width:85%}
+#scanBar{width:min(80%,310px);height:9px;accent-color:var(--blue);margin:12px auto}
+.scan #scanDetail{margin-top:2px}
+#zipList .report-tools{margin-bottom:12px}
+#zipList .box.zipEntries:empty::before{display:block;padding:20px;color:var(--muted);content:"没有符合筛选条件的文件"}
