@@ -74,6 +74,7 @@ const scopes=[
  '核对文案中的联系方式、行程提示和图片隐私。不会连接社交平台。'
 ];
 let n=0,page='home',files=[],records=[],keep=true,reportData=null,token=0,quick=false;
+const choices=new Map();
 let opts={},stream=null,ctx=null,frame=null;
 const labels=['问题','复核','通过','未检查'];
 const size=f=>f.size>=MB?(f.size/MB).toFixed(2)+' MB':Math.ceil(f.size/1024)+' KB';
@@ -97,7 +98,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1>拖入文件，开始检查</h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+'选择文件','pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     (files.length?head('当前材料 · '+files.length+' 份',B('继续检查 '+I('ArrowRight'),"go('prep')",'link')):'')+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.1.0　·　One last check.</div>';
+    '<div class="note">Before 1.2.0　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -107,9 +108,9 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.1.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.2.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
-function resetAll(){$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
+function resetAll(){choices.clear();$('#picker').value='';files=[];records=[];opts={};reportData=null;n=0;go('home')}
 function recent(max){
   return '<div class="box">'+records.slice(0,max).map((r,i)=>B(tile(data[r.mode][1],data[r.mode][2])+'<span class="grow"><b>'+esc(r.title)+'</b><small>'+data[r.mode][0]+' · '+r.time+'</small></span>'+summary(r.rows)+I('ChevronRight'),'openRecord('+i+')','row')).join('')+'</div>';
 }
@@ -121,7 +122,7 @@ function summary(rows){
   return tag(3,'暂无结果');
 }
 function historyPage(){return head('本次会话',B('清空记录',"records=[];go('history')",'link'))+(records.length?recent(30):'<p>尚无检查记录。关闭窗口后记录自动清空。</p>')}
-function openRecord(i){reportData=records[i];files=[];opts={};n=reportData.mode;go('report')}
+function openRecord(i){choices.clear();reportData=records[i];files=[];opts={};n=reportData.mode;go('report')}
 function pick(fast=false){
   quick=fast;$('#picker').value='';$('#picker').click();
 }
@@ -131,21 +132,50 @@ function receive(incoming,fast=false){
   const replace=page!=='prep'||fast||n===7;
   const next=replace?incoming:files.concat(incoming);
   if(next.length>20||next.reduce((s,f)=>s+f.size,0)>120*MB)return notify('每次最多 20 份材料，总计不超过 120 MB。');
-  if(replace){opts={};n=incoming.length===1?recommend(incoming[0]):0}
+  if(replace){choices.clear();opts={};n=incoming.length===1?recommend(incoming[0]):0}
   files=next;go('prep');if(fast)run(true);
 }
-function removeFile(i){files.splice(i,1);go('prep')}
+function removeFile(i){
+  const [removed]=files.splice(i,1);
+  choices.delete(removed);
+  for(const [src,pdf] of choices)if(pdf===removed)choices.delete(src);
+  go('prep');
+}
+function selectPair(sourceIndex,value){
+  if(value==='auto')choices.delete(files[sourceIndex]);
+  else choices.set(files[sourceIndex],value==='skip'?null:files[Number(value)]);
+}
+function pairControls(){
+  const pairs=versionPairs(files,choices);
+  if(!pairs.length)return '';
+  const label=f=>esc(f.name)+' · '+size(f)+' · 材料 '+(files.indexOf(f)+1);
+  const controls=pairs.map(({src,pdf,manual,skipped})=>{
+    const auto=versionPairs(files).find(p=>p.src===src);
+    const hint=auto.pdf?'同名匹配 · '+label(auto.pdf):auto.reason+'，请指定导出件';
+    const options=files.filter(f=>kind(f)==='pdf').map(f=>
+      `<option value="${files.indexOf(f)}" ${manual&&pdf===f?'selected':''}>${label(f)}</option>`
+    ).join('');
+    return `<label class="pair"><b>${label(src)}</b>
+      <select onchange="selectPair(${files.indexOf(src)},this.value)">
+      <option value="auto">${hint}</option>${options}
+      <option value="skip" ${skipped?'selected':''}>跳过此源稿的版本对照</option>
+      </select></label>`;
+  }).join('');
+  return head('源稿与导出件')+'<div class="box pad stack">'+controls+
+    '<small>逐份指定要对照的 PDF。仅核对可提取的文字和修改时间，不比较图片或版式。</small></div>';
+}
 function prep(){
   const [title,icon,color,en]=data[n];
   let html=`<div class="flex">${tile(icon,color)}<div><h1>${title}</h1><small>${en}</small></div></div><p>${scopes[n]}</p>`;
   if(n===7)return html+meet();
   html+=head('材料 · '+files.length, B(I('Plus')+'添加文件','pick()','link'))+
     (files.length?'<div class="box">'+files.map((f,i)=>'<div class="row">'+format(f)+'<span class="grow"><b>'+esc(f.name)+'</b><small>'+size(f)+'</small></span>'+B('移除','removeFile('+i+')','link')+'</div>').join('')+'</div>':B(I('FolderOpen')+'选择文件或拖到这里','pick()','empty'));
+  if(n!==6)html+=pairControls();
   if(n===1||n===3)html+=head('提交要求')+'<div class="box pad stack">'+field('required','必需材料','如 成绩单, 课程说明 · 按文件名匹配，逗号分隔')+(n===1?field('keyword','每份文件名必须包含','如学号')+field('limit','单份大小上限（MB）','不限','number'):'')+'</div>';
   if(n===2)html+=head('汇报时长')+field('minutes','分钟','如 10','number');
   if(n===6)html+=head('打印设置')+'<div class="box pad stack"><label><input type="checkbox" '+(opts.duplex?'checked':'')+' onchange="opts.duplex=this.checked"> 双面打印</label>'+field('copies','份数','默认 1','number')+field('price','每面价格（元）','默认 0.20','number')+'</div>';
   if(n===3||n===8)html+=head('文案')+(n===3?field('to','收件人','name@example.com'):'')+'<textarea placeholder="粘贴正文" oninput="opts.body=this.value">'+esc(opts.body||'')+'</textarea>';
-  return html+'<div class="actions">'+B('清空材料',"files=[];go('prep')")+P('开始检查'+I('ArrowRight'),'run()')+'</div>';
+  return html+'<div class="actions">'+B('清空材料',"choices.clear();files=[];go('prep')")+P('开始检查'+I('ArrowRight'),'run()')+'</div>';
 }
 async function run(fast=false){
   if(!files.length&&(![3,8].includes(n)||!opts.body?.trim()))return notify('请先添加材料或输入正文。');
@@ -168,7 +198,7 @@ async function run(fast=false){
     }
     rows.push(...found);
   }
-  rows.push(...compareText(o.texts));
+  rows.push(...compareText(o.texts,versionPairs(batch,choices)));
   rows.sort((a,b)=>[0,1,3,2][a.level]-[0,1,3,2][b.level]);
   reportData={rows,mode:n,title:batch.map(f=>f.name).join('、')||data[n][0],time:new Date().toLocaleString('zh-CN')};
   if(keep){records.unshift(reportData);records.length=Math.min(records.length,30)}
@@ -200,7 +230,7 @@ function save(blob,name){
 }
 function downloadReport(){
   const r=reportData;
-  save(new Blob(['Before v1.1.0 · '+r.time+'\n'+r.title+'\n\n'+r.rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n')],{type:'text/plain;charset=utf-8'}),'Before-report.txt');
+  save(new Blob(['Before v1.2.0 · '+r.time+'\n'+r.title+'\n\n'+r.rows.map(x=>'['+labels[x.level]+'] '+x.title+'\n'+x.file+' · '+x.detail).join('\n\n')],{type:'text/plain;charset=utf-8'}),'Before-report.txt');
 }
 function renameCopy(i){
   const f=files[i];modal('重命名副本','<p>原文件保持不变，扩展名自动保留。</p><input type="text" id="newName"><div class="actions">'+P('保存副本','renameSave('+i+')')+'</div>');

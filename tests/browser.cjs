@@ -30,6 +30,29 @@ async function fixture(name,parts){
  'word/comments.xml':'<w:comments xmlns:w="w"><w:comment w:id="1"><w:t>verify this</w:t></w:comment></w:comments>'});
  fs.mkdirSync('work',{recursive:true});
  await page.screenshot({path:'work/home.png'});
+ if(process.env.OFFICE_FIXTURES){
+   const cases={
+     docx:['Check the example','保留批注'],
+     pptx:['Speaker only','隐藏幻灯片'],
+     xlsx:['数据!B7','数据!C8','隐藏工作表','工作表有隐藏行','工作表有隐藏列','工作簿含批注','公式未重算']
+   };
+   for(const [type,expected] of Object.entries(cases)){
+     await upload('work/office/example.'+type);await check();
+     for(const t of expected)await expect(t);
+     assert.equal(await page.getByText('无法完整检查').count(),0);
+     await click('移除作者');await expect('另存副本');
+     const saved=page.waitForEvent('download');await click('另存副本');
+     await (await saved).saveAs('work/office/clean.'+type);
+   }
+ }
+ // Resolve shared strings using the sheet relationship rather than sheet order.
+ await upload(await fixture('shared.xlsx',{
+   'xl/workbook.xml':'<workbook xmlns:r="r"><sheets><sheet name="Results" r:id="data"/></sheets></workbook>',
+   'xl/_rels/workbook.xml.rels':'<Relationships><Relationship Id="data" Type="x/worksheet" Target="worksheets/sheet4.xml"/></Relationships>',
+   'xl/sharedStrings.xml':'<sst><si><t>irrelevant</t></si><si><r><t>TO</t></r><r><t>DO</t></r></si></sst>',
+   'xl/worksheets/sheet4.xml':'<worksheet><sheetData><row r="4"><c r="B4" t="s"><v>1</v></c><c r="C4" t="s"><v>8</v></c></row></sheetData></worksheet>'
+ }));
+ await check();await expect('Results!B4');await expect('部分文字索引无效');
  await upload(doc);await check();
  for(const t of ['test author','verify this','占位文字','修订标记'])await expect(t);
  await page.screenshot({path:'work/checked.png',fullPage:true});
@@ -55,6 +78,22 @@ async function fixture(name,parts){
  await click('逐页预览');await expect('1 / 3');await click('下一页');await expect('2 / 3');await page.keyboard.press('Escape');
  await upload([file,{name:'demo.txt',mimeType:'text/plain',buffer:Buffer.from('Before comparison example\nMissing paragraph for review')}]);
  await check();await expect('源稿段落匹配 1 / 2');await expect('Missing paragraph for review');
+ // Explicit pairing, selection retention, skip, removal and failed extraction.
+ const source={name:'源稿.txt',mimeType:'text/plain',buffer:Buffer.from('Before comparison example')};
+ const broken={...file,name:'源稿.pdf',buffer:Buffer.from('not a PDF')};
+ await upload([file,source,broken]);
+ const pairing=page.locator('.pair select');
+ await pairing.selectOption('0');await check();await expect('源稿段落匹配 1 / 1');
+ await expect('源稿.txt ↔ demo.pdf');
+ await click('返回材料');assert.equal(await pairing.inputValue(),'0');
+ await pairing.selectOption('skip');await check();
+ assert.equal(await page.getByText('源稿段落匹配',{exact:false}).count(),0);
+ await click('返回材料');await pairing.selectOption('0');
+ await page.getByRole('button',{name:'移除',exact:true}).first().click();
+ assert.equal(await pairing.inputValue(),'auto');
+ await check();await expect('未能对照源稿与 PDF');
+ await upload([file,source]);await check();await expect('没有同名 PDF');
+ await upload([file,file,{...source,name:'demo.txt'}]);await check();await expect('存在同名候选文件');
  await click('提交材料');await page.getByPlaceholder('如学号').fill('123');await check();await expect('文件名缺少');
  await upload(await fixture('test.zip',{'.env':'example','README.md':'/Users/example/work'}));await check();await expect('疑似私密配置');await expect('含本地路径');
  await click('整理副本');await page.getByLabel('.env').check();await click('预览差异');await click('生成并复查');

@@ -103,12 +103,7 @@ async function inspectOffice(f,add,opts){
     if(fonts.size)add(1,'字体清单',[...fonts].slice(0,18).join('、')+' · 请在目标设备试播');
     if(paths.some(p=>/^ppt\/(comments|threadedComments)\//.test(p)))add(1,'存在批注文件','请核对演示文稿批注');
   }else{
-    const book=await xml(z,'xl/workbook.xml',true);
-    for(const s of elements(book,'sheet'))if(/hidden/i.test(s.getAttribute('state')))add(1,'隐藏工作表',s.getAttribute('name'));
-    const strings=await xml(z,'xl/sharedStrings.xml');
-    if(strings)elements(strings,'si').forEach((s,i)=>lines.push(['共享字符串 '+(i+1),value(s,'t')]));
-    if(paths.some(p=>/^xl\/(comments|threadedComments)/.test(p)))add(1,'工作簿含批注','请检查单元格批注');
-    add(3,'仅检查共享字符串和工作表属性','未分析公式或内联文本');
+    await inspectWorkbook(z,add,lines,opts);
   }
   for(const p of paths.filter(p=>p.endsWith('.rels'))){
     const rel=await xml(z,p);
@@ -218,13 +213,34 @@ async function inspect(f,opts={}){
   if(rows.length>=150)add(3,'结果过多','仅展示前 150 项');
   return rows;
 }
+// Resolve relationships against the selected files before parsing. A failed
+// PDF must never cause its source to be silently compared to a different file.
+const hasSourceText = f => ['docx','pptx','txt','md'].includes(kind(f));
+const stem = f => f.name.replace(/\.[^.]+$/, '').normalize().toLowerCase();
+function versionPairs(files, choices=new Map()){
+  const pdfs=files.filter(f=>kind(f)==='pdf');
+  if(!pdfs.length)return [];
+  const sources=files.filter(hasSourceText);
+  return sources.map(src=>{
+    const manual=choices.get(src);
+    if(manual===null)return {src,skipped:true};
+    if(pdfs.includes(manual))return {src,pdf:manual,manual:true};
+    const candidates=pdfs.filter(f=>stem(f)===stem(src));
+    const duplicates=sources.filter(f=>kind(f)===kind(src)&&stem(f)===stem(src));
+    if(candidates.length===1&&duplicates.length===1)return {src,pdf:candidates[0]};
+    return {src,reason:candidates.length?'存在同名候选文件':'没有同名 PDF'};
+  });
+}
+
 function crossCheck(files,o){
   const out=[];
   const add=(level,title,detail)=>out.push({level,title,detail,file:'交付清单'});
   for(const f of files){
-    if(office.includes(kind(f))){
-      const pdf=files.find(g=>g.name.toLowerCase()===f.name.replace(/\.[^.]+$/,'.pdf').toLowerCase());
-      if(pdf&&f.lastModified>pdf.lastModified)add(1,'源稿晚于 PDF 保存',f.name+' · 相差约 '+Math.ceil((f.lastModified-pdf.lastModified)/60000)+' 分钟，请核对正文');
+    // XLSX supports timestamp comparison only.
+    if(kind(f)==='xlsx'){
+      const candidates=files.filter(g=>kind(g)==='pdf'&&stem(g)===stem(f));
+      if(candidates.length===1&&f.lastModified>candidates[0].lastModified)
+        add(1,'源稿晚于 PDF 保存',f.name+' · 请核对导出版本');
     }
     if(o.limit&&f.size>o.limit*MB)add(0,'超出大小限制',f.name+' · '+(f.size/MB).toFixed(2)+' MB');
     if(o.keyword&&!f.name.includes(o.keyword))add(0,'文件名缺少「'+o.keyword+'」',f.name);
@@ -284,20 +300,25 @@ async function pdfText(f,add,opts){
     });
   }catch(e){add(3,'PDF 文字未完整检查',e.message.slice(0,140))}
 }
-function compareText(texts){
+function compareText(texts, pairs=versionPairs([...texts.keys()])){
   const rows=[];
-  const key=f=>f.name.replace(/\.[^.]+$/,'').normalize().toLowerCase();
   const clean=s=>s.normalize('NFKC').toLowerCase().replace(/[\s\u00ad\u200b]/gu,'');
-  const files=[...texts.keys()];
-  for(const src of files.filter(f=>['docx','pptx','txt','md'].includes(kind(f)))){
-    const dest=files.filter(f=>kind(f)==='pdf'&&key(f)===key(src));
-    if(!dest.length)continue;
-    const file=src.name+' ↔ '+dest[0].name;
+  for(const {src,pdf:dest,skipped,reason} of pairs){
+    if(skipped)continue;
+    const file=dest?src.name+' ↔ '+dest.name:src.name;
     const add=(level,title,detail)=>rows.push({level,title,detail,file});
-    if(dest.length>1||files.filter(f=>kind(f)===kind(src)&&key(f)===key(src)).length>1){
-      add(3,'存在同名候选文件','请每次只选择一对源稿和导出件');continue;
+    if(!dest){
+      add(3,'未选择导出件',reason+'，返回材料可手动指定 PDF 或跳过');
+      continue;
     }
-    const pdf=clean(texts.get(dest[0]).map(x=>x[1]).join(''));
+    if(src.lastModified>dest.lastModified){
+      add(1,'源稿晚于 PDF 保存','相差约 '+Math.ceil((src.lastModified-dest.lastModified)/60000)+' 分钟，修改时间不能证明内容有差异');
+    }
+    if(!texts.has(src)||!texts.has(dest)){
+      add(3,'未能对照源稿与 PDF','至少一份材料无法完整提取文字，请核对文件格式、页数和扫描件');
+      continue;
+    }
+    const pdf=clean(texts.get(dest).map(x=>x[1]).join(''));
     const paras=texts.get(src).filter(x=>clean(x[1]).length>=10);
     if(!paras.length||paras.length>3000||pdf.length<10){
       add(3,'无法可靠对照文本','须有 1–3000 个至少 10 字符的源段落和可读 PDF 文字');continue;
@@ -313,4 +334,53 @@ function compareText(texts){
       '忽略空白与大小写，仅比对至少 10 字符的段落。未比较图片、顺序、重复次数或 PDF 增加的内容。');
   }
   return rows;
+}
+
+// Use workbook relationships, not the order of ZIP entries, to locate cells.
+async function inspectWorkbook(z,add,lines,opts){
+  const book=await xml(z,'xl/workbook.xml',true);
+  const rels=await xml(z,'xl/_rels/workbook.xml.rels',true);
+  const links=new Map(elements(rels,'Relationship').map(r=>[r.getAttribute('Id'),r]));
+  const strings=await xml(z,'xl/sharedStrings.xml');
+  const shared=strings?elements(strings,'si').map(item=>value(item,'t')):[];
+  const sheets=elements(book,'sheet');
+  let cells=0, formulas=0, missing=0;
+  if(!sheets.length)throw Error('工作簿无工作表');
+  for(const sheet of sheets){
+    if(opts.cancelled?.())return;
+    const name=sheet.getAttribute('name');
+    if(/hidden/i.test(sheet.getAttribute('state')))add(1,'隐藏工作表',name);
+    const rel=links.get(sheet.getAttribute('r:id'));
+    if(!rel||!rel.getAttribute('Type')?.endsWith('/worksheet')){
+      add(3,'未读取工作表',name+' · 未知表类型或缺少关系');continue;
+    }
+    if(rel.getAttribute('TargetMode')==='External'||!rel.getAttribute('Target')){
+      add(3,'未读取工作表',name+' · 工作表指向外部或缺失');continue;
+    }
+    const target=new URL(rel.getAttribute('Target'),'https://local.invalid/xl/workbook.xml');
+    const doc=await xml(z,target.pathname.slice(1),true);
+    const hidden=el=>['1','true'].includes(el.getAttribute('hidden'));
+    const rows=elements(doc,'row').filter(hidden).map(el=>el.getAttribute('r'));
+    const cols=elements(doc,'col').filter(hidden).map(el=>el.getAttribute('min')+'–'+el.getAttribute('max'));
+    if(rows.length)add(1,'工作表有隐藏行',name+' · 行号 '+rows.slice(0,15).join('、')+(rows.length>15?' 等':''));
+    if(cols.length)add(1,'工作表有隐藏列',name+' · 列序号 '+cols.slice(0,15).join('、')+(cols.length>15?' 等':''));
+    for(const cell of elements(doc,'c')){
+      if(++cells>150000)throw Error('超过 15 万个单元格，检查中止');
+      const at=name+'!'+(cell.getAttribute('r')||'?');
+      const type=cell.getAttribute('t'),raw=value(cell,'v');
+      if(elements(cell,'f').length)formulas++;
+      if(type==='e')add(1,'单元格错误值',at+' · '+raw.slice(0,60)+' · 请在表格软件中重新计算');
+      if(type==='s'){
+        if(!/^\d+$/.test(raw)||shared[Number(raw)]===undefined)missing++;
+        else lines.push([at,shared[Number(raw)]]);
+      }
+      if(type==='inlineStr')lines.push([at,value(cell,'t')]);
+      if(type==='str')lines.push([at,raw]);
+    }
+  }
+  if(missing)add(3,'部分文字索引无效',missing+' 个单元格未读取');
+  if(Object.keys(z.files).some(p=>/^xl\/(comments|threadedComments)/.test(p)))
+    add(1,'工作簿含批注','请检查单元格批注');
+  if(formulas)add(3,'公式未重算',formulas+' 个公式单元格，仅查看文件保存的缓存值');
+  add(2,'读取工作簿结构',sheets.length+' 张表 · '+cells+' 个单元格');
 }
