@@ -35,6 +35,7 @@ async function fixture(name,parts){
  await require("./reports.cjs")({page,click,upload,check});
  await require("./printing.cjs")({page,click,expect,upload,check});
  await require("./rehearsal.cjs")({page,click,expect,upload,check,fixture});
+ await require("./workbook.cjs")({page,click,expect,upload,check,fixture});
  await require("./word.cjs")({page,click,expect,upload,check,fixture});
  // No history or stale report may be produced when cancelled mid-read.
  await upload({name:'slow.txt',mimeType:'text/plain',buffer:Buffer.from('one\r\n\r\nTODO\rlast')});
@@ -72,7 +73,7 @@ async function fixture(name,parts){
    const cases={
      docx:['Check the example','保留批注','TODO header','疑似失效的交叉引用','含隐藏文字标记'],
      pptx:['Speaker only','隐藏幻灯片'],
-     xlsx:['数据!B7','数据!C8','隐藏工作表','工作表有隐藏行','工作表有隐藏列','工作簿含批注','公式未重算']
+     xlsx:['数据!B7','数据!C8','隐藏工作表','工作表有隐藏行','工作表有隐藏列','工作簿含批注','公式未重算','公式缓存为空或缺失','数据!D9','公式疑似引用失效','工作簿为手动计算']
    };
    for(const [type,expected] of Object.entries(cases)){
      await upload('work/office/example.'+type);await check();

@@ -31,6 +31,8 @@ if '--verify' in argv:
     assert 'Speaker only' in slides.slides[1].notes_slide.notes_text_frame.text
     book = load_workbook(root / 'clean.xlsx')
     assert book['数据']['B7'].value == '待补充'
+    assert book['数据']['D10'].value == '=SUM(#REF!,1)'
+    assert book.calculation.calcMode == 'manual'
     assert book['草稿'].sheet_state == 'veryHidden'
     print('PASS · independent Office readers reopened all three exported copies')
 else:
@@ -58,6 +60,8 @@ else:
     sheet['B7'] = '待补充'
     sheet['C8'] = '#DIV/0!'
     sheet['D9'] = '=SUM(1,2)'
+    sheet['D10'] = '=SUM(#REF!,1)'
+    book.calculation.calcMode = 'manual'
     sheet['B7'].comment = Comment('Review before sending', 'Reviewer')
     sheet.row_dimensions[8].hidden = True
     sheet.column_dimensions['B'].hidden = True
