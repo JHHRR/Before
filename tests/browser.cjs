@@ -39,6 +39,7 @@ async function fixture(name,parts){
  await require("./reports.cjs")({page,click,upload,check});
  await require("./printing.cjs")({page,click,expect,upload,check});
  await require("./rehearsal.cjs")({page,click,expect,upload,check,fixture});
+ await require("./xml.cjs")({page,click,expect,upload,check,fixture});
  await require("./workbook.cjs")({page,click,expect,upload,check,fixture});
  await require("./submission.cjs")({page,click,expect,upload,check});
  await require("./meeting.cjs")({page});

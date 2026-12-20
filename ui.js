@@ -163,7 +163,7 @@ function home(){
   return `<div class="hero"><img src="assets/folder.svg" alt=""><h1><span class="desktopTitle">拖入文件，开始检查</span><span class="mobileTitle">选择文件，开始检查</span></h1><p>Office 文档、PDF、图片、文本和 ZIP · 单份上限 48 MB</p><div class="flex center">${P(I('FolderOpen')+(hasWork()?'选择新一批':'选择文件'),'pick()')}${B(I('Plus')+'添加要求','start(1)')}</div></div>`+
     resumeCard()+
     (records.length?head('最近检查',B('查看全部'+I('ChevronRight'),"go('history')",'link'))+recent(3):head('常用场景')+cards([1,2,4]))+
-    '<div class="note">Before 1.9.0　·　One last check.</div>';
+    '<div class="note">Before 1.9.1　·　One last check.</div>';
 }
 function cards(indices){
   return '<div class="box">'+indices.map(i=>B(tile(data[i][1],data[i][2])+'<span class="grow"><b>'+data[i][0]+'</b><small>'+scopes[i]+'</small></span>'+I('ChevronRight'),'start('+i+')','row')).join('')+'</div>';
@@ -173,7 +173,7 @@ function settings(){
   return '<h1>设置</h1>'+head('外观和隐私')+'<div class="box">'+
     [['Moon','深色外观',document.body.classList.contains('dark'),"document.body.classList.toggle('dark',this.checked)"],['History','本次会话记录后续检查',keep,'keep=this.checked']].map(([i,t,v,f])=>`<label class="row">${I(i)}<span class="grow">${t}</span><input type="checkbox" ${v?'checked':''} onchange="${f}"></label>`).join('')+
     '</div>'+head('本地数据',B('清空会话','resetAll()','link'))+
-    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.9.0')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
+    '<div class="tint">文件、输入和报告仅留在当前窗口内存中。导出的报告可能包含批注、路径及个人信息，请谨慎分享。清空会话不会删除你保存的副本。</div>'+head('Before v1.9.1')+'<p>离线版 · 不调用云端模型，不收集使用数据。结果只覆盖列出的检查范围。</p>';
 }
 function resetAll(){
   suspended=null;beginBatch(0);quick=false;records=[];reportData=null;
@@ -550,7 +550,7 @@ function exportOptions(){
 function downloadReport(filtered,countsOnly){
   const r=reportData;
   const rows=filtered?selectedRows():r.rows;
-  const model=reportModel(r,rows,countsOnly,'Before v1.9.0');
+  const model=reportModel(r,rows,countsOnly,'Before v1.9.1');
   const html=$('#reportFormat').value==='html';
   const content=html?printableReport(model):textReport(model);
   const type=html?'text/html':'text/plain';
@@ -587,7 +587,7 @@ async function clean(i){
     if(cancelled())return;
     const rows=await inspect(copy,{cancelled});
     if(cancelled())return;
-    if(rows.some(r=>r.title==='无法完整检查'||r.title.startsWith('含作者')))throw Error('复查失败，已停止导出');
+    if(rows.some(r=>r.title==='无法完整检查'||r.title==='未能检查作者属性'||r.title.startsWith('含作者')))throw Error('复查失败，已停止导出');
     out.innerHTML='<p>复查未发现上述两个字段 · '+esc(copy.name)+'</p><button class="btn primary">另存副本</button>';
     out.querySelector('button').onclick=()=>{save(copy,copy.name);dlg.close()};
   }catch(e){out.textContent=e.message}

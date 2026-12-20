@@ -125,6 +125,16 @@ final class Before: NSObject, NSApplicationDelegate, WKUIDelegate, WKDownloadDel
             document.querySelector("dialog").close();
             const f = new File(["TODO"],"example.txt");
             const rows = await inspect(f);
+            const xmlZip = new JSZip();
+            const prolog=String.fromCharCode(0xFEFF)+'<?xml version="1.0" encoding="utf-8"?>';
+            xmlZip.file('docProps/core.xml',prolog+'<coreProperties><creator>Example</creator></coreProperties>');
+            xmlZip.file('ppt/presentation.xml',prolog+'<presentation xmlns:r="r"><sldIdLst><sldId r:id="a"/></sldIdLst></presentation>');
+            xmlZip.file('ppt/_rels/presentation.xml.rels',prolog+'<Relationships><Relationship Id="a" Target="slides/slide1.xml"/></Relationships>');
+            xmlZip.file('ppt/slides/slide1.xml',prolog+'<sld><p><t>Demo</t></p></sld>');
+            const deck=new File([await xmlZip.generateAsync({type:'blob'})],'example.pptx');
+            const decks=new Map();
+            const slideRows=await inspect(deck,{decks});
+            if(decks.get(deck)?.length!==1 || !slideRows.some(r=>r.title.startsWith('含作者')))return false;
             const pdf = await PDFLib.PDFDocument.create();
             pdf.addPage().drawText("Before smoke test");
             const doc = new File([await pdf.save()],"example.pdf");

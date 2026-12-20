@@ -10,7 +10,7 @@ const value = (node, tag) => elements(node,tag).map(t=>t.textContent).join('');
 function parseXML(raw) {
   if (/<!DOCTYPE|<!ENTITY/i.test(raw)) throw Error('不支持带 DTD 的文档');
   const doc = new DOMParser().parseFromString(raw,'application/xml');
-  if(elements(doc,'parsererror').length) throw Error('XML 结构损坏');
+  if(elements(doc,'parsererror').length) throw Error('无法解析 XML，请用原软件重新另存后复查');
   return doc;
 }
 async function archive(f){
@@ -29,8 +29,17 @@ async function archive(f){
 async function xml(z,path,required=false){
   const file=z.file(path);
   if(!file){if(required) throw Error('缺少 '+path);return null}
-  if(file._data.uncompressedSize>12*MB) throw Error('XML 过大');
-  return parseXML(await file.async('string'));
+  if(file._data.uncompressedSize>12*MB) throw Error(path+' · XML 过大');
+  // DOMParser takes decoded text. JSZip's string reader can leave U+FEFF
+  // before the XML declaration, which WebKit treats as unexpected content.
+  const bytes=await file.async('uint8array');
+  const encoding=bytes[0]===255&&bytes[1]===254?'utf-16le':
+    bytes[0]===254&&bytes[1]===255?'utf-16be':'utf-8';
+  let text;
+  try{text=new TextDecoder(encoding,{fatal:true}).decode(bytes)}
+  catch{throw Error(path+' · 无法识别 XML 编码')}
+  try{return parseXML(text)}
+  catch(e){throw Error(path+' · '+e.message)}
 }
 const issueWords = /待补充|待填写|此处插入|请在此输入|占位符|未完待续|\b(?:TODO|FIXME|TBD|XXX+)\b/i;
 // Let the browser paint progress and dispatch cancellation between parsing units.
@@ -94,10 +103,14 @@ async function inspectPlain(f,add,opts){
 }
 async function inspectOffice(f,add,opts){
   const z=await archive(f), type=kind(f);
-  const core=await xml(z,'docProps/core.xml');
-  const fields=['creator','lastModifiedBy'].map(k=>core&&value(core,k).trim()).filter(Boolean);
-  if(fields.length)add(1,'含作者或最后编辑者', [...new Set(fields)].join('、')+' · 匿名交付时请移除');
-  else add(2,'核心属性','未读到作者或最后编辑者');
+  try{
+    const core=await xml(z,'docProps/core.xml');
+    const fields=['creator','lastModifiedBy'].map(k=>core&&value(core,k).trim()).filter(Boolean);
+    if(fields.length)add(1,'含作者或最后编辑者', [...new Set(fields)].join('、')+' · 匿名交付时请移除');
+    else add(2,'核心属性','未读到作者或最后编辑者');
+  }catch(e){
+    add(3,'未能检查作者属性',e.message);
+  }
   const paths=Object.keys(z.files);
   const check=textInspector(f,add,opts);
   if(type==='docx'){
